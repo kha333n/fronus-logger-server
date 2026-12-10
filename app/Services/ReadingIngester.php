@@ -1,0 +1,96 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Device;
+use App\Models\Reading;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Stores one batch from the logger. Bad readings are skipped, not rejected:
+ * a 4xx would make the device resend the same batch forever.
+ */
+class ReadingIngester
+{
+    private const OLDEST_TS = 1577836800; // 2020-01-01, anything older is a clock error
+
+    /** @return array{accepted:int, inserted:int, skipped:int} */
+    public function ingest(array $payload): array
+    {
+        $device = Device::firstOrNew(['name' => $payload['device']]);
+        foreach (['model' => 'model', 'fw' => 'firmware', 'warnings_raw' => 'warnings_raw'] as $in => $column) {
+            if (isset($payload[$in]) && $payload[$in] !== '') {
+                $device->{$column} = $payload[$in];
+            }
+        }
+        if (isset($payload['settings']) && is_array($payload['settings'])) {
+            $device->settings = $this->cleanSettings($payload['settings']);
+        }
+        $device->last_seen_at = now();
+
+        $rows = [];
+        $skipped = 0;
+        $now = time();
+        foreach ($payload['readings'] as $reading) {
+            $row = $this->cleanReading($reading, $now);
+            $row === null ? $skipped++ : $rows[] = $row;
+        }
+
+        $inserted = DB::transaction(function () use ($device, $rows) {
+            $device->save();
+            if ($rows === []) {
+                return 0;
+            }
+            foreach ($rows as &$row) {
+                $row['device_id'] = $device->id;
+            }
+            unset($row);
+            $inserted = Reading::insertOrIgnore($rows);
+            if ($inserted > 0) {
+                $device->markDirty(min(array_column($rows, 'ts')));
+                $device->save();
+            }
+
+            return $inserted;
+        });
+
+        return ['accepted' => count($payload['readings']), 'inserted' => $inserted, 'skipped' => $skipped];
+    }
+
+    private function cleanReading(mixed $reading, int $now): ?array
+    {
+        if (! is_array($reading)) {
+            return null;
+        }
+        $ts = filter_var($reading['ts'] ?? null, FILTER_VALIDATE_INT);
+        if ($ts === false || $ts < self::OLDEST_TS || $ts > $now + 86400) {
+            return null;
+        }
+
+        $row = ['ts' => $ts];
+        foreach (Reading::NUMERIC as $key) {
+            $value = $reading[$key] ?? null;
+            $row[$key] = is_numeric($value) && is_finite((float) $value) ? (float) $value : null;
+        }
+        $mode = $reading['mode'] ?? null;
+        $row['mode'] = is_string($mode) && preg_match('/^[A-Z]$/', $mode) ? $mode : null;
+        foreach (Reading::FLAGS as $key) {
+            $row[$key] = filter_var($reading[$key] ?? false, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? false;
+        }
+
+        return $row;
+    }
+
+    /** Keep only short keys with scalar values, so the JSON column stays small. */
+    private function cleanSettings(array $settings): array
+    {
+        $clean = [];
+        foreach (array_slice($settings, 0, 40, true) as $key => $value) {
+            if (is_string($key) && preg_match('/^[a-z0-9_]{1,40}$/', $key) && (is_scalar($value) || $value === null)) {
+                $clean[$key] = is_string($value) ? mb_substr($value, 0, 64) : $value;
+            }
+        }
+
+        return $clean;
+    }
+}
