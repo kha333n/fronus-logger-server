@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Reading;
+use App\Support\GridEstimate;
 
 /** Running totals for one summary period. */
 class SummaryAccumulator
@@ -12,7 +13,7 @@ class SummaryAccumulator
     private int $covered = 0;
 
     /** @var array<string, float> */
-    private array $energyWh = ['pv_wh' => 0.0, 'load_wh' => 0.0, 'batt_charge_wh' => 0.0, 'batt_discharge_wh' => 0.0];
+    private array $energyWh = ['pv_wh' => 0.0, 'load_wh' => 0.0, 'grid_wh' => 0.0, 'batt_charge_wh' => 0.0, 'batt_discharge_wh' => 0.0];
 
     /** @var array<string, array{sum: float, seconds: int}> time-weighted averages */
     private array $avg = [];
@@ -39,6 +40,9 @@ class SummaryAccumulator
 
         $this->energyWh['pv_wh'] += ($r->pv_w ?? 0) * $hours;
         $this->energyWh['load_wh'] += ($r->load_w ?? 0) * $hours;
+        $gridW = GridEstimate::watts($r->mode, $r->load_w, $r->batt_v, $r->batt_chg_a, $r->pv_w);
+        $this->energyWh['grid_wh'] += $gridW * $hours;
+        $this->average('grid_w', $gridW, $dt);
         if ($r->batt_v !== null) {
             $this->energyWh['batt_charge_wh'] += $r->batt_v * ($r->batt_chg_a ?? 0) * $hours;
             $this->energyWh['batt_discharge_wh'] += $r->batt_v * ($r->batt_dis_a ?? 0) * $hours;
@@ -74,6 +78,7 @@ class SummaryAccumulator
             'pv_w_avg' => $this->mean('pv_w'),
             'load_w_max' => $this->max['load_w'] ?? null,
             'load_w_avg' => $this->mean('load_w'),
+            'grid_w_avg' => $this->mean('grid_w'),
             'soc_min' => $this->min['soc'] ?? null,
             'soc_max' => $this->max['soc'] ?? null,
             'soc_avg' => $this->mean('soc'),

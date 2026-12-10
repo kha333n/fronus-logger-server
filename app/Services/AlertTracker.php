@@ -1,0 +1,47 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Alert;
+use App\Models\Device;
+use App\Support\Warnings;
+
+/** Opens and closes alerts from the inverter's warning bits and the logger's heartbeat. */
+class AlertTracker
+{
+    public const OFFLINE_AFTER = 120;   // seconds without data
+
+    public function syncWarnings(Device $device, ?string $bits, int $now): void
+    {
+        $active = Warnings::active($bits);
+        $open = $device->alerts()->whereNull('ended_at')->where('code', '!=', Warnings::OFFLINE[0])->get()->keyBy('code');
+
+        foreach ($active as $code => $severity) {
+            if (! $open->has($code)) {
+                $device->alerts()->create(['code' => $code, 'severity' => $severity, 'started_at' => $now]);
+            }
+        }
+        foreach ($open as $code => $alert) {
+            if (! isset($active[$code])) {
+                $alert->update(['ended_at' => $now]);
+            }
+        }
+    }
+
+    public function seen(Device $device, int $now): void
+    {
+        $device->alerts()->where('code', Warnings::OFFLINE[0])->whereNull('ended_at')->update(['ended_at' => $now]);
+    }
+
+    /** Called every minute by the scheduler. */
+    public function checkOffline(int $now): void
+    {
+        foreach (Device::whereNotNull('last_seen_at')->get() as $device) {
+            $last = $device->last_seen_at->getTimestamp();
+            $isOpen = $device->alerts()->where('code', Warnings::OFFLINE[0])->whereNull('ended_at')->exists();
+            if ($now - $last > self::OFFLINE_AFTER && ! $isOpen) {
+                $device->alerts()->create(['code' => Warnings::OFFLINE[0], 'severity' => Warnings::OFFLINE[1], 'started_at' => $last]);
+            }
+        }
+    }
+}

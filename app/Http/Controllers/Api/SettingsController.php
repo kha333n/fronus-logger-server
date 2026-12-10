@@ -1,0 +1,60 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Device;
+use App\Services\SettingsSync;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * GET/PUT /api/v1/devices/{name}/settings. Grid relay and inverter priorities go
+ * to the logger on its next upload (within ~10 s); tariff stays on the server.
+ */
+class SettingsController extends Controller
+{
+    public function show(Device $device): JsonResponse
+    {
+        return response()->json($this->json($device));
+    }
+
+    public function update(Request $request, Device $device, SettingsSync $sync): JsonResponse
+    {
+        $rules = array_map(fn ($r) => ['sometimes', ...$r], Device::REMOTE_SETTINGS);
+        $data = $request->validate([
+            ...$rules,
+            'tariff_per_kwh' => ['sometimes', 'nullable', 'numeric', 'between:0,1000'],
+            'currency' => ['sometimes', 'string', 'max:8'],
+        ]);
+
+        $remote = array_intersect_key($data, Device::REMOTE_SETTINGS);
+        $merged = array_merge($device->desired_settings ?? $device->settings ?? [], $remote);
+        if (isset($merged['grid_on_soc'], $merged['grid_off_soc']) && $merged['grid_off_soc'] <= $merged['grid_on_soc']) {
+            throw ValidationException::withMessages(['grid_off_soc' => 'Grid off % must be above grid on %.']);
+        }
+
+        foreach (['tariff_per_kwh', 'currency'] as $key) {
+            if (array_key_exists($key, $data)) {
+                $device->{$key} = $data[$key];
+            }
+        }
+        $remote !== [] ? $sync->change($device, $remote) : $device->save();
+
+        return response()->json($this->json($device->fresh()));
+    }
+
+    private function json(Device $device): array
+    {
+        return [
+            'desired' => $device->desired_settings,
+            'reported' => $device->settings,                 // what the logger last reported
+            'pending' => $device->applied_rev < $device->settings_rev,
+            'settings_rev' => $device->settings_rev,
+            'applied_rev' => $device->applied_rev,
+            'tariff_per_kwh' => $device->tariff_per_kwh,
+            'currency' => $device->currency,
+        ];
+    }
+}

@@ -12,9 +12,11 @@ use Illuminate\Support\Facades\DB;
  */
 class ReadingIngester
 {
+    public function __construct(private SettingsSync $settings, private AlertTracker $alerts) {}
+
     private const OLDEST_TS = 1577836800; // 2020-01-01, anything older is a clock error
 
-    /** @return array{accepted:int, inserted:int, skipped:int} */
+    /** @return array{accepted:int, inserted:int, skipped:int, settings_rev?:int, settings?:array} */
     public function ingest(array $payload): array
     {
         $device = Device::firstOrNew(['name' => $payload['device']]);
@@ -26,7 +28,11 @@ class ReadingIngester
         if (isset($payload['settings']) && is_array($payload['settings'])) {
             $device->settings = $this->cleanSettings($payload['settings']);
         }
+        if (isset($payload['network']) && is_array($payload['network'])) {
+            $device->network = $this->cleanSettings($payload['network']);
+        }
         $device->last_seen_at = now();
+        $reply = $this->settings->sync($device, $payload);
 
         $rows = [];
         $skipped = 0;
@@ -51,10 +57,13 @@ class ReadingIngester
                 $device->save();
             }
 
+            $this->alerts->seen($device, time());
+            $this->alerts->syncWarnings($device, $device->warnings_raw, time());
+
             return $inserted;
         });
 
-        return ['accepted' => count($payload['readings']), 'inserted' => $inserted, 'skipped' => $skipped];
+        return ['accepted' => count($payload['readings']), 'inserted' => $inserted, 'skipped' => $skipped, ...($reply ?? [])];
     }
 
     private function cleanReading(mixed $reading, int $now): ?array
@@ -87,6 +96,9 @@ class ReadingIngester
         $clean = [];
         foreach (array_slice($settings, 0, 40, true) as $key => $value) {
             if (is_string($key) && preg_match('/^[a-z0-9_]{1,40}$/', $key) && (is_scalar($value) || $value === null)) {
+                if (is_string($value) && is_numeric($value)) {
+                    $value += 0;
+                }
                 $clean[$key] = is_string($value) ? mb_substr($value, 0, 64) : $value;
             }
         }

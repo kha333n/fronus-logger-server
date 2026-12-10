@@ -1,0 +1,54 @@
+<?php
+
+use App\Models\Alert;
+use App\Models\Device;
+use App\Models\Reading;
+use App\Services\AlertTracker;
+use App\Services\SummaryBuilder;
+use App\Support\GridEstimate;
+
+it('opens and closes alerts from the warning bits', function () {
+    $token = deviceToken();
+    $bits = str_repeat('0', 32);
+    $this->withToken($token)->postJson('/api/v1/readings', [...batch([reading(time() - 20)]), 'warnings_raw' => substr_replace($bits, '1', 12, 1)]);
+    expect(Alert::whereNull('ended_at')->pluck('code')->all())->toBe(['battery_low_alarm']);
+
+    $this->withToken($token)->postJson('/api/v1/readings', [...batch([reading(time() - 10)]), 'warnings_raw' => $bits]);
+    expect(Alert::whereNull('ended_at')->count())->toBe(0)->and(Alert::count())->toBe(1);
+
+    $this->withToken(appToken())->getJson('/api/v1/devices/fronus-inverter/alerts')
+        ->assertJsonPath('alerts.0.title', 'Battery low')->assertJsonPath('alerts.0.active', false);
+});
+
+it('flags a logger that stopped sending', function () {
+    $device = Device::create(['name' => 'fronus-inverter', 'last_seen_at' => now()->subMinutes(5)]);
+    app(AlertTracker::class)->checkOffline(time());
+    expect($device->alerts()->where('code', 'logger_offline')->whereNull('ended_at')->exists())->toBeTrue();
+});
+
+it('estimates grid import only in line mode', function () {
+    expect(GridEstimate::watts('B', 300, 51.8, 0, 0))->toBe(0.0)
+        ->and(GridEstimate::watts('L', 300, 52.0, 10, 200))->toBe(620.0);   // 300 load + (520 charge - 200 solar)
+});
+
+it('gives day curves and totals with savings', function () {
+    $device = Device::create(['name' => 'fronus-inverter', 'tariff_per_kwh' => 50]);
+    $builder = app(SummaryBuilder::class);
+    $hour = $builder->periodStart('hour', time() - 3 * 86400);
+    $rows = [];
+    for ($ts = $hour; $ts < $hour + 3600; $ts += 10) {
+        $rows[] = ['device_id' => $device->id, ...reading($ts, ['mode' => $ts < $hour + 1800 ? 'L' : 'B', 'batt_chg_a' => 0])];
+    }
+    Reading::insert($rows);
+    $builder->rebuild($device, $hour, $hour + 3599);
+
+    $day = date('Y-m-d', $hour + 5 * 3600);   // local date (UTC+5)
+    $json = $this->withToken(appToken())->getJson("/api/v1/devices/fronus-inverter/stats?range=day&date={$day}")
+        ->assertOk()->json();
+
+    expect($json['series'])->toHaveCount(12)
+        ->and($json['totals']['load_kwh'])->toBe(0.3)
+        ->and($json['totals']['grid_kwh'])->toBe(0.15)          // half the hour in line mode at 300 W
+        ->and($json['totals']['savings'])->toEqual(7.5)        // (0.3 - 0.15) kWh x 50
+        ->and($json['totals']['self_powered_pct'])->toEqual(50);
+});

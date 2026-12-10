@@ -26,6 +26,14 @@ class Reading extends Model
 
     protected $hidden = ['id', 'device_id'];
 
+    protected $appends = ['grid_w'];
+
+    /** Estimated grid import in watts (see GridEstimate). */
+    public function getGridWAttribute(): float
+    {
+        return \App\Support\GridEstimate::watts($this->mode, $this->load_w, $this->batt_v, $this->batt_chg_a, $this->pv_w);
+    }
+
     protected function casts(): array
     {
         return array_merge(

@@ -8,12 +8,29 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Device extends Model
 {
-    protected $fillable = ['name', 'model', 'firmware', 'settings', 'warnings_raw', 'dirty_since', 'last_seen_at'];
+    protected $fillable = [
+        'name', 'model', 'firmware', 'settings', 'warnings_raw', 'dirty_since', 'last_seen_at',
+        'network', 'desired_settings', 'settings_rev', 'applied_rev', 'tariff_per_kwh', 'currency',
+    ];
+
+    /** Settings the app may change and the logger applies, with their rules. */
+    public const REMOTE_SETTINGS = [
+        'grid_mode' => ['in:auto,on,off'],
+        'grid_on_soc' => ['integer', 'between:5,95'],
+        'grid_off_soc' => ['integer', 'between:10,100'],
+        'output_priority' => ['integer', 'in:0,1,2'],      // 0 utility first, 1 solar first, 2 SBU
+        'charger_priority' => ['integer', 'in:0,1,2,3'],   // 0 utility, 1 solar, 2 solar+utility, 3 solar only
+    ];
 
     protected function casts(): array
     {
         return [
             'settings' => 'array',
+            'network' => 'array',
+            'desired_settings' => 'array',
+            'settings_rev' => 'integer',
+            'applied_rev' => 'integer',
+            'tariff_per_kwh' => 'float',
             'dirty_since' => 'integer',
             'last_seen_at' => 'datetime',
         ];
@@ -27,6 +44,11 @@ class Device extends Model
     public function latestReading(): HasOne
     {
         return $this->hasOne(Reading::class)->ofMany('ts', 'max');
+    }
+
+    public function alerts(): HasMany
+    {
+        return $this->hasMany(Alert::class);
     }
 
     public function summaries(): HasMany

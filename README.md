@@ -11,6 +11,13 @@ JSON to the Android app. There is no web UI.
   See [docs/APP-API.md](docs/APP-API.md).
 - **Summaries:** every 5 minutes the scheduler rebuilds 5-minute, hourly and
   daily summaries (energy in Wh, averages, min/max, time on battery…).
+- **Stats:** day curves and month/year/total bars with energy totals and
+  savings from your tariff (`GET /devices/{name}/stats`).
+- **Remote settings:** grid relay mode and limits, inverter output and charger
+  priority. The logger picks them up on its next upload.
+- **Alerts:** named alerts from the inverter's warning bits, plus "logger
+  offline" (scheduler runs `fronus:watch` every minute).
+- **Grid import** is estimated (the inverter does not measure it).
 - **Retention:** raw readings (one per ~10 s) are kept for 30 days. Summaries
   are kept forever: the 5-minute rows replace the raw data for old charts.
 

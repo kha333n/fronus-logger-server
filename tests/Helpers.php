@@ -17,7 +17,7 @@ function deviceToken(): string
 
 function appToken(): string
 {
-    return owner()->createToken('app: test', ['read'])->plainTextToken;
+    return owner()->createToken('app: test', ['read', 'write'])->plainTextToken;
 }
 
 /** One reading as the ESP32 sends it. */

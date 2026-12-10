@@ -7,7 +7,7 @@ seconds (UTC) for times. Send `Accept: application/json`.
 
 `POST /login` with `{"username": "...", "password": "...", "device_name": "Pixel 8"}`
 
-→ `{"token": "1|abc…", "user": {"username": "...", "name": "..."}}`
+→ `{"token": "1|abc…", "user": {"username": "...", "name": "..."}}`. The token can read and change settings.
 
 Send the token on every other request: `Authorization: Bearer <token>`.
 Wrong credentials give 422; more than 5 attempts a minute give 429.
@@ -18,14 +18,30 @@ Wrong credentials give 422; more than 5 attempts a minute give 429.
 
 `GET /devices` → `{"devices": [{name, model, firmware, settings, warnings_raw, last_seen_at, latest}]}`
 
-`GET /devices/{name}` → the device plus `today` (daily summary so far) and
-`this_hour`.
+`GET /devices/{name}` → the device plus:
+
+| Field | Meaning |
+|---|---|
+| `today`, `this_hour` | Summaries so far |
+| `age_seconds` | Age of the latest reading (normally under 20) |
+| `online` | Logger sent data in the last minute |
+| `active_alerts` | Alerts still active |
+| `settings_pending` | A settings change has not reached the logger yet |
+| `local` | `{ip, ssid, bssid, port, username, password}` of the logger on its home Wi-Fi |
+
+**Live data.** Away from home, refresh `GET /devices/{name}` every ~10 s.
+At home (phone on the Wi-Fi named in `local.ssid`, or `local.ip` reachable),
+read the logger directly: `GET http://{ip}/events` is a server-sent event
+stream of every value as it changes (digest auth with `username`/`password`),
+for example `event: state` / `data: {"id":"sensor/Battery","value":24,...}`.
 
 `latest` is one reading: `ts`, `grid_v`, `grid_hz`, `out_v`, `out_hz`,
 `load_va`, `load_w`, `load_pct`, `bus_v`, `batt_v`, `batt_chg_a`,
 `batt_dis_a`, `soc`, `temp_c`, `pv_v`, `pv_a`, `pv_w`, `mode`, `load_on`,
 `charging`, `scc_charging`, `ac_charging`, `warning`, `fault`,
-`grid_connected`. Units and meanings: the logger repo's `docs/API.md`.
+`grid_connected`, and `grid_w`: **estimated** grid import (the inverter does not
+measure it: load plus uncovered battery charging while in line mode `L`).
+Units and meanings: the logger repo's `docs/API.md`.
 
 ## Raw readings (last 30 days)
 
@@ -46,6 +62,7 @@ Defaults: last 24 h (5min), 48 h (hour) or 30 days (day). Each row:
 | `samples`, `covered_seconds` | Readings used and the time they cover |
 | `pv_wh`, `load_wh`, `batt_charge_wh`, `batt_discharge_wh` | Energy in the period |
 | `pv_w_avg`, `pv_w_max`, `load_w_avg`, `load_w_max` | Power |
+| `grid_wh`, `grid_w_avg` | Estimated grid import |
 | `soc_min`, `soc_max`, `soc_avg`, `soc_end` | Battery % |
 | `batt_v_min`, `batt_v_max`, `batt_v_avg` | Battery voltage |
 | `grid_v_min`, `grid_v_max`, `grid_v_avg` | Grid voltage |
@@ -55,3 +72,51 @@ Defaults: last 24 h (5min), 48 h (hour) or 30 days (day). Each row:
 
 Use 5-minute rows for day charts, hourly for week charts and daily for
 month and year charts.
+
+## Stats (charts and totals)
+
+`GET /devices/{name}/stats?range=day|month|year|total&date=YYYY-MM-DD`
+
+```json
+{"range": "month", "timezone": "Asia/Karachi", "from": 1764529200, "to": 1767207600,
+ "totals": {"pv_kwh": 412.5, "load_kwh": 380.1, "grid_kwh": 61.2, "batt_charge_kwh": 120.3,
+            "batt_discharge_kwh": 98.7, "self_powered_pct": 83.9, "savings": 19134.0,
+            "currency": "PKR", "grid_is_estimate": true},
+ "series": [{"t": 1764529200, "pv_kwh": 14.1, "load_kwh": 12.6, "grid_kwh": 2.0, ...}]}
+```
+
+| range | series |
+|---|---|
+| `day` | every 5 minutes: `pv_w`, `load_w`, `grid_w`, `soc`, `batt_v` (averages) |
+| `month` | one row per day, energy in kWh |
+| `year` | one row per month |
+| `total` | one row per year |
+
+`savings` = (load − grid import) × tariff; `null` until a tariff is set.
+
+## Settings
+
+`GET /devices/{name}/settings` → `{desired, reported, pending, settings_rev, applied_rev, tariff_per_kwh, currency}`
+
+`PUT /devices/{name}/settings` with any of:
+
+| Key | Values | Goes to |
+|---|---|---|
+| `grid_mode` | `auto`, `on`, `off` | Logger's grid relay (not an inverter setting) |
+| `grid_on_soc` / `grid_off_soc` | 5–95 / 10–100, off must be above on | Logger's grid relay |
+| `output_priority` | 0 utility first, 1 solar first, 2 SBU | Inverter |
+| `charger_priority` | 0 utility, 1 solar, 2 solar + utility, 3 solar only | Inverter |
+| `tariff_per_kwh`, `currency` | price per kWh | Server only (savings) |
+
+Logger settings reach the logger with its next upload (about 10 s); `pending`
+turns false once it confirms. Changes made on the logger's own page show up
+here as well.
+
+## Alerts
+
+`GET /devices/{name}/alerts?active=1&limit=50` → `{"alerts": [{code, severity, title, started_at, ended_at, active}]}`
+
+Codes come from the inverter's warning bits (e.g. `battery_low_alarm`,
+`line_fail` = grid lost, `over_load`, `inverter_fault`) plus `logger_offline`
+when no data arrives for 2 minutes. `severity` is `fault`, `warning` or `info`;
+`info` ones (such as `power_loss` at night) are normal and can be hidden.

@@ -25,7 +25,7 @@ class AuthController extends Controller
             throw ValidationException::withMessages(['username' => 'Wrong username or password.']);
         }
 
-        $token = $user->createToken('app: '.($data['device_name'] ?? 'android'), ['read']);
+        $token = $user->createToken('app: '.($data['device_name'] ?? 'android'), ['read', 'write']);
 
         return response()->json([
             'token' => $token->plainTextToken,

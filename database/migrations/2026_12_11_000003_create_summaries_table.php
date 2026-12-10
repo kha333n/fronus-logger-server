@@ -23,6 +23,8 @@ return new class extends Migration
             $table->float('pv_w_avg')->nullable();
             $table->float('load_w_max')->nullable();
             $table->float('load_w_avg')->nullable();
+            $table->float('grid_wh')->nullable();      // estimated grid import
+            $table->float('grid_w_avg')->nullable();   // estimated
             $table->float('soc_min')->nullable();
             $table->float('soc_max')->nullable();
             $table->float('soc_avg')->nullable();

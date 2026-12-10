@@ -15,6 +15,8 @@ class IngestRequest extends FormRequest
             'model' => ['nullable', 'string', 'max:64'],
             'warnings_raw' => ['nullable', 'string', 'max:64'],
             'settings' => ['nullable', 'array'],
+            'settings_rev' => ['nullable', 'integer', 'min:0'],
+            'network' => ['nullable', 'array'],
             'readings' => ['present', 'array', 'max:'.config('fronus.max_batch')],
         ];
     }

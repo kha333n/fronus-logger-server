@@ -92,6 +92,8 @@ class DeviceController extends Controller
 
     private function deviceJson(Device $d): array
     {
+        $latestTs = $d->latestReading?->ts;
+
         return [
             'name' => $d->name,
             'model' => $d->model,
@@ -100,6 +102,13 @@ class DeviceController extends Controller
             'warnings_raw' => $d->warnings_raw,
             'last_seen_at' => $d->last_seen_at?->getTimestamp(),
             'latest' => $d->latestReading,
+            'age_seconds' => $latestTs !== null ? max(0, time() - $latestTs) : null,
+            'online' => $d->last_seen_at !== null && $d->last_seen_at->getTimestamp() > time() - 60,
+            // Logger's address on its home network. The app can talk to it directly
+            // (ESPHome web API: /events for live values, digest auth) when on the same Wi-Fi.
+            'local' => $d->network,
+            'active_alerts' => $d->alerts()->whereNull('ended_at')->orderByDesc('started_at')->get(),
+            'settings_pending' => $d->applied_rev < $d->settings_rev,
         ];
     }
 }
