@@ -107,7 +107,8 @@ class InverterSettings
             ];
         }
 
-        return $options;
+        // Always a JSON object: PHP would send ['0' => ...] as a list.
+        return array_map(fn ($o) => isset($o['labels']) ? [...$o, 'labels' => (object) $o['labels']] : $o, $options);
     }
 
     /** Validation rules for a PUT, in API form. */

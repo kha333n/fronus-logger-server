@@ -97,6 +97,7 @@ it('speaks words to the app and codes to the logger', function () {
         ->assertJsonPath('reported.buzzer', 'on')
         ->assertJsonPath('options.charger_priority.values', ['solar_only', 'solar_first', 'solar_and_grid'])
         ->assertJsonPath('options.back_to_battery_v.labels.0', 'Battery full')
+        ->assertSee('"labels":{"0":"Battery full"}', false)
         ->assertJsonMissingPath('options.battery_type');   // shown, never changed from the app
 
     $this->withToken($app)->putJson('/api/v1/devices/fronus-inverter/settings', [
