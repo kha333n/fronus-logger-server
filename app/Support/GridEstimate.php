@@ -15,6 +15,7 @@ namespace App\Support;
  * from the logger's relay state, so it is right with or without a relay wired.
  *
  * $lossW is the inverter's own use (devices.inverter_loss_w, default 100 W).
+ * flows() splits the same reading into where the power came from and went.
  */
 class GridEstimate
 {
@@ -22,13 +23,44 @@ class GridEstimate
         ?string $mode, ?float $loadW, ?float $battV, ?float $chgA, ?float $pvW,
         ?float $gridV = null, bool $gridConnected = true, int $lossW = 0,
     ): float {
-        $gridPresent = ($gridV ?? 0) > 100;
+        $f = self::flows($mode, $loadW, $battV, $chgA, null, $pvW, $gridV, $lossW);
+
+        return round($f['house_grid'] + $f['grid_batt'] + $f['own_use'], 1);
+    }
+
+    /**
+     * Where each watt came from and went, for one reading:
+     *
+     *   house_sun + house_batt + house_grid = the house load
+     *   sun_batt + grid_batt               = battery charging
+     *   own_use                            = the inverter's own grid draw
+     *
+     * Line mode: the grid carries the house; solar charges the battery first and
+     * the grid covers the rest of the charging. Other modes: solar runs the house
+     * first and the battery covers the rest; charging comes from solar.
+     *
+     * @return array{house_sun: float, house_batt: float, house_grid: float, sun_batt: float, grid_batt: float, own_use: float}
+     */
+    public static function flows(
+        ?string $mode, ?float $loadW, ?float $battV, ?float $chgA, ?float $disA, ?float $pvW,
+        ?float $gridV, int $lossW,
+    ): array {
+        $load = max(0.0, $loadW ?? 0);
+        $pv = max(0.0, $pvW ?? 0);
+        $charge = max(0.0, ($battV ?? 0) * ($chgA ?? 0));
+        $ownUse = ($gridV ?? 0) > 100 ? (float) $lossW : 0.0;
+
         if ($mode === 'L') {
-            $charge = ($battV ?? 0) * ($chgA ?? 0);
-
-            return round(max(0.0, ($loadW ?? 0) + max(0.0, $charge - ($pvW ?? 0))) + ($gridPresent ? $lossW : 0), 1);
+            return [
+                'house_sun' => 0.0, 'house_batt' => 0.0, 'house_grid' => $load,
+                'sun_batt' => min($charge, $pv), 'grid_batt' => max(0.0, $charge - $pv), 'own_use' => $ownUse,
+            ];
         }
+        $houseSun = min($load, $pv);
 
-        return $gridPresent ? (float) $lossW : 0.0;
+        return [
+            'house_sun' => $houseSun, 'house_batt' => $load - $houseSun, 'house_grid' => 0.0,
+            'sun_batt' => $charge, 'grid_batt' => 0.0, 'own_use' => $ownUse,
+        ];
     }
 }

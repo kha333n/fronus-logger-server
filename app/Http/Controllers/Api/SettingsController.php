@@ -5,14 +5,16 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Device;
 use App\Services\SettingsSync;
+use App\Support\InverterSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
 /**
- * GET/PUT /api/v1/devices/{name}/settings. Grid relay and inverter priorities go
+ * GET/PUT /api/v1/devices/{name}/settings. Grid relay and inverter settings go
  * to the logger on its next upload (within ~10 s); tariff stays on the server.
+ * Inverter values are words in the API and codes towards the logger.
  */
 class SettingsController extends Controller
 {
@@ -23,9 +25,10 @@ class SettingsController extends Controller
 
     public function update(Request $request, Device $device, SettingsSync $sync): JsonResponse
     {
-        $rules = array_map(fn ($r) => ['sometimes', ...$r], Device::REMOTE_SETTINGS);
+        $logger = array_map(fn ($r) => ['sometimes', ...$r], Device::LOGGER_SETTINGS);
         $data = $request->validate([
-            ...$rules,
+            ...$logger,
+            ...InverterSettings::rules(),
             'tariff_per_kwh' => ['sometimes', 'nullable', 'numeric', 'between:0,1000'],
             'currency' => ['sometimes', 'string', 'max:8'],
             'tariff_from' => ['sometimes', 'date_format:Y-m-d'],   // back-date a price; default: now
@@ -33,16 +36,15 @@ class SettingsController extends Controller
             'inverter_loss_w' => ['sometimes', 'integer', 'between:0,500'],                 // inverter's own grid draw
         ]);
 
+        // The logger speaks the inverter's codes; keep only values that really change.
         $current = $device->desired_settings ?? $device->settings ?? [];
+        $requested = InverterSettings::toCodes(array_intersect_key($data, array_flip(Device::remoteKeys())));
         $remote = array_filter(
-            array_intersect_key($data, Device::REMOTE_SETTINGS),
+            $requested,
             fn ($value, $key) => ! array_key_exists($key, $current) || $current[$key] != $value,
             ARRAY_FILTER_USE_BOTH,
         );
-        $merged = array_merge($device->desired_settings ?? $device->settings ?? [], $remote);
-        if (isset($merged['grid_on_soc'], $merged['grid_off_soc']) && $merged['grid_off_soc'] <= $merged['grid_on_soc']) {
-            throw ValidationException::withMessages(['grid_off_soc' => 'Grid off % must be above grid on %.']);
-        }
+        $this->checkCombination(array_merge($current, $remote), array_keys($remote));
 
         $newRate = array_key_exists('tariff_per_kwh', $data) && $data['tariff_per_kwh'] !== null
             && (float) $data['tariff_per_kwh'] !== (float) $device->tariff_per_kwh;
@@ -72,11 +74,35 @@ class SettingsController extends Controller
         return response()->json($this->json($device->fresh()));
     }
 
+    /** Settings that only make sense together, checked when one of them changes. */
+    private function checkCombination(array $s, array $changed): void
+    {
+        $touches = fn (string ...$keys) => array_intersect($keys, $changed) !== [];
+        $errors = [];
+        if ($touches('grid_on_soc', 'grid_off_soc') && isset($s['grid_on_soc'], $s['grid_off_soc']) && $s['grid_off_soc'] <= $s['grid_on_soc']) {
+            $errors['grid_off_soc'] = 'Grid off % must be above grid on %.';
+        }
+        if ($touches('back_to_grid_v', 'back_to_battery_v') && isset($s['back_to_grid_v'], $s['back_to_battery_v'])
+            && $s['back_to_battery_v'] != 0 && $s['back_to_battery_v'] <= $s['back_to_grid_v']) {
+            $errors['back_to_battery_v'] = 'Back to battery must be above switch to grid.';
+        }
+        if ($touches('back_to_grid_v', 'cutoff_v') && isset($s['back_to_grid_v'], $s['cutoff_v']) && $s['back_to_grid_v'] <= $s['cutoff_v']) {
+            $errors['back_to_grid_v'] = 'Switch to grid must be above the low battery cut-off.';
+        }
+        if ($touches('bulk_v', 'float_v') && isset($s['bulk_v'], $s['float_v']) && $s['float_v'] > $s['bulk_v']) {
+            $errors['float_v'] = 'Float voltage cannot be above bulk voltage.';
+        }
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
+    }
+
     private function json(Device $device): array
     {
         return [
-            'desired' => $device->desired_settings,
-            'reported' => $device->settings,                 // what the logger last reported
+            // Inverter values in words (InverterSettings); relay settings as they are.
+            'desired' => InverterSettings::toApi($device->desired_settings),
+            'reported' => InverterSettings::toApi($device->settings),   // what the logger last reported
             'pending' => $device->applied_rev < $device->settings_rev,
             'settings_rev' => $device->settings_rev,
             'applied_rev' => $device->applied_rev,
@@ -85,6 +111,7 @@ class SettingsController extends Controller
             'grid_lost_alert_soc' => $device->grid_lost_alert_soc,
             'inverter_loss_w' => $device->lossW(),
             'tariff_history' => $device->tariffs()->orderByDesc('effective_from')->orderByDesc('id')->limit(50)->get(),
+            'options' => InverterSettings::options(),
         ];
     }
 }

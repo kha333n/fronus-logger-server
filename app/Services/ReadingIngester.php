@@ -31,6 +31,16 @@ class ReadingIngester
         if (isset($payload['network']) && is_array($payload['network'])) {
             $device->network = $this->cleanSettings($payload['network']);
         }
+        // Logger health for the app's Details screen.
+        $logger = is_array($payload['logger'] ?? null) ? $this->cleanSettings($payload['logger']) : [];
+        foreach (['queued', 'thinned'] as $key) {
+            if (isset($payload[$key]) && is_int($payload[$key])) {
+                $logger[$key] = $payload[$key];
+            }
+        }
+        if ($logger !== []) {
+            $device->logger = $logger;
+        }
         $device->last_seen_at = now();
         $reply = $this->settings->sync($device, $payload);
 

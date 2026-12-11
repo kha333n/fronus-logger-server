@@ -11,6 +11,16 @@ class AlertTracker
 {
     public const OFFLINE_AFTER = 120;   // seconds without data
 
+    public function __construct(private Push $push) {}
+
+    /** Notify the phone after the response is sent, so the logger's upload is not held up. */
+    private function opened(Alert $alert): void
+    {
+        if ($this->push->enabled()) {
+            defer(fn () => $this->push->alertOpened($alert));
+        }
+    }
+
     public function syncWarnings(Device $device, ?string $bits, int $now, ?float $soc = null): void
     {
         $active = Warnings::active($bits);
@@ -22,7 +32,7 @@ class AlertTracker
 
         foreach ($active as $code => $severity) {
             if (! $open->has($code)) {
-                $device->alerts()->create(['code' => $code, 'severity' => $severity, 'started_at' => $now]);
+                $this->opened($device->alerts()->create(['code' => $code, 'severity' => $severity, 'started_at' => $now]));
             }
         }
         foreach ($open as $code => $alert) {
@@ -44,7 +54,7 @@ class AlertTracker
             $last = $device->last_seen_at->getTimestamp();
             $isOpen = $device->alerts()->where('code', Warnings::OFFLINE[0])->whereNull('ended_at')->exists();
             if ($now - $last > self::OFFLINE_AFTER && ! $isOpen) {
-                $device->alerts()->create(['code' => Warnings::OFFLINE[0], 'severity' => Warnings::OFFLINE[1], 'started_at' => $last]);
+                $this->opened($device->alerts()->create(['code' => Warnings::OFFLINE[0], 'severity' => Warnings::OFFLINE[1], 'started_at' => $last]));
             }
         }
     }

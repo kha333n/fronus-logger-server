@@ -1,0 +1,161 @@
+<?php
+
+namespace App\Support;
+
+/**
+ * The inverter settings the app may change, and their translation between
+ * the API (words: "solar_only", "on") and the logger (the inverter's codes).
+ *
+ * The codes for the two priorities differ between inverter firmwares, so they
+ * live in config/fronus.php (inverter_codes) and can be corrected without code.
+ */
+class InverterSettings
+{
+    /** Inverter settings with on/off values, sent by the logger as 1/0. */
+    public const FLAGS = [
+        'buzzer' => ['Buzzer', 'Beeps for warnings and key presses.'],
+        'backlight' => ['Screen backlight', 'Keeps the inverter display lit.'],
+        'source_alarm' => ['Beep when grid is lost', 'Beeps when the main power source drops.'],
+        'lcd_return' => ['Display returns to main screen', 'Goes back to the main screen after a minute.'],
+        'power_saving' => ['Power saving', 'Turns the output off when there is almost no load.'],
+        'overload_restart' => ['Restart after overload', 'Tries again by itself after shutting down for overload.'],
+        'over_temp_restart' => ['Restart after overheating', 'Tries again by itself after cooling down.'],
+        'overload_bypass' => ['Overload bypass', 'Moves the load to the grid when the inverter is overloaded.'],
+        'fault_record' => ['Record fault codes', 'Keeps a history of faults in the inverter.'],
+    ];
+
+    /** Every inverter setting key, in the order the app shows them. */
+    public static function keys(): array
+    {
+        return array_keys(self::options());
+    }
+
+    /**
+     * What the app needs to draw each setting: label, group, type, allowed values
+     * (API form), display names, and a one-line explanation.
+     */
+    public static function options(): array
+    {
+        $codes = config('fronus.inverter_codes');
+        $volts = fn (float $from, float $to, float $step) => array_map(
+            fn ($i) => round($from + $i * $step, 1), range(0, (int) round(($to - $from) / $step)),
+        );
+
+        $options = [
+            'output_priority' => [
+                'label' => 'Power the house from', 'group' => 'Priorities', 'type' => 'choice',
+                'values' => array_keys($codes['output_priority']),
+                'labels' => ['sbu' => 'Solar, battery, then grid', 'solar_first' => 'Solar, then grid', 'utility_first' => 'Grid first'],
+                'help' => 'Which source runs the house first.',
+            ],
+            'charger_priority' => [
+                'label' => 'Charge the battery from', 'group' => 'Priorities', 'type' => 'choice',
+                'values' => array_keys($codes['charger_priority']),
+                'labels' => ['solar_only' => 'Solar only', 'solar_first' => 'Solar first', 'solar_and_grid' => 'Solar and grid'],
+                'help' => 'Solar only never charges from the grid.',
+            ],
+            'max_charge_a' => [
+                'label' => 'Max charging current', 'group' => 'Charging', 'type' => 'number', 'unit' => 'A',
+                'values' => range(10, 120, 10),
+                'help' => 'Total from solar and grid together.',
+            ],
+            'max_ac_charge_a' => [
+                'label' => 'Max grid charging current', 'group' => 'Charging', 'type' => 'number', 'unit' => 'A',
+                'values' => [2, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
+                'help' => 'Limit when the battery charges from the grid.',
+            ],
+            'bulk_v' => [
+                'label' => 'Bulk charging voltage', 'group' => 'Charging', 'type' => 'number', 'unit' => 'V',
+                'values' => $volts(48.0, 58.4, 0.1),
+                'help' => 'Charges at full current up to this voltage.',
+            ],
+            'float_v' => [
+                'label' => 'Float voltage', 'group' => 'Charging', 'type' => 'number', 'unit' => 'V',
+                'values' => $volts(48.0, 58.4, 0.1),
+                'help' => 'Holds a full battery at this voltage.',
+            ],
+            'back_to_grid_v' => [
+                'label' => 'Switch to grid at', 'group' => 'Battery', 'type' => 'number', 'unit' => 'V',
+                'values' => $volts(44.0, 51.0, 1.0),
+                'help' => 'In SBU, the house moves to the grid when the battery falls to this.',
+            ],
+            'back_to_battery_v' => [
+                'label' => 'Back to battery at', 'group' => 'Battery', 'type' => 'number', 'unit' => 'V',
+                'values' => [0, ...$volts(48.0, 58.0, 1.0)],
+                'labels' => ['0' => 'Battery full'],
+                'help' => 'In SBU, the house returns to the battery once it is charged to this.',
+            ],
+            'cutoff_v' => [
+                'label' => 'Low battery cut-off', 'group' => 'Battery', 'type' => 'number', 'unit' => 'V',
+                'values' => $volts(40.0, 48.0, 0.1),
+                'help' => 'The inverter stops using the battery below this.',
+            ],
+            'input_range' => [
+                'label' => 'Grid input range', 'group' => 'Inverter', 'type' => 'choice',
+                'values' => ['appliance', 'ups'],
+                'labels' => ['appliance' => 'Appliance (90-280 V)', 'ups' => 'UPS (170-280 V)'],
+                'help' => 'UPS switches faster but accepts a narrower grid voltage.',
+            ],
+        ];
+        foreach (self::FLAGS as $key => [$label, $help]) {
+            $options[$key] = [
+                'label' => $label, 'group' => 'Inverter', 'type' => 'choice',
+                'values' => ['on', 'off'], 'labels' => ['on' => 'On', 'off' => 'Off'], 'help' => $help,
+            ];
+        }
+
+        return $options;
+    }
+
+    /** Validation rules for a PUT, in API form. */
+    public static function rules(): array
+    {
+        return array_map(fn ($o) => ['sometimes', 'in:'.implode(',', $o['values'])], self::options());
+    }
+
+    /** API values → the codes the logger sends to the inverter. Unknown keys pass through. */
+    public static function toCodes(array $values): array
+    {
+        $codes = config('fronus.inverter_codes');
+        foreach ($values as $key => $value) {
+            $values[$key] = match (true) {
+                isset($codes[$key]) => $codes[$key][$value],
+                $key === 'input_range' => $value === 'ups' ? 1 : 0,
+                isset(self::FLAGS[$key]) => $value === 'on' ? 1 : 0,
+                default => $value,
+            };
+        }
+
+        return $values;
+    }
+
+    /** Logger codes → API values. A code with no name stays a number, so nothing is hidden. */
+    public static function toApi(?array $values): ?array
+    {
+        if ($values === null) {
+            return null;
+        }
+        $codes = config('fronus.inverter_codes');
+        foreach ($values as $key => $value) {
+            if ($value === null) {
+                continue;
+            }
+            $values[$key] = match (true) {
+                isset($codes[$key]) => array_search((int) $value, $codes[$key], true) ?: (int) $value,
+                $key === 'input_range' => (int) $value === 1 ? 'ups' : 'appliance',
+                isset(self::FLAGS[$key]) => $value ? 'on' : 'off',
+                default => $value,
+            };
+        }
+
+        return $values;
+    }
+
+    /** Only the inverter's settings from a reported/desired array, in API form. */
+    public static function current(?array $settings): array
+    {
+        $keys = [...self::keys(), 'battery_type'];
+
+        return self::toApi(array_intersect_key($settings ?? [], array_flip($keys))) ?? [];
+    }
+}

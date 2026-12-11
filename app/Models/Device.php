@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\InverterSettings;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -11,26 +12,28 @@ class Device extends Model
     protected $fillable = [
         'name', 'model', 'firmware', 'settings', 'warnings_raw', 'dirty_since', 'last_seen_at',
         'network', 'desired_settings', 'settings_rev', 'applied_rev', 'tariff_per_kwh', 'currency',
-        'pending_settings', 'settings_applied_at', 'grid_lost_alert_soc', 'inverter_loss_w',
+        'pending_settings', 'settings_applied_at', 'grid_lost_alert_soc', 'inverter_loss_w', 'logger',
     ];
 
-    /** Settings the app may change and the logger applies, with their rules. */
-    public const REMOTE_SETTINGS = [
+    /** Logger settings the app may change (the grid relay), with their rules. */
+    public const LOGGER_SETTINGS = [
         'grid_mode' => ['in:auto,on,off'],
         'grid_on_soc' => ['integer', 'between:5,95'],
         'grid_off_soc' => ['integer', 'between:10,100'],
-        'output_priority' => ['integer', 'in:0,1,2'],      // 0 utility first, 1 solar first, 2 SBU
-        'charger_priority' => ['integer', 'in:0,1,2,3'],   // 0 utility, 1 solar, 2 solar+utility, 3 solar only
     ];
 
-    /** Settings stored in the inverter itself: the logger only learns their new value on its next QPIRI poll. */
-    public const INVERTER_SETTINGS = ['output_priority', 'charger_priority'];
+    /** Every key the logger applies: the relay settings plus the inverter's (InverterSettings). */
+    public static function remoteKeys(): array
+    {
+        return [...array_keys(self::LOGGER_SETTINGS), ...InverterSettings::keys()];
+    }
 
     protected function casts(): array
     {
         return [
             'settings' => 'array',
             'network' => 'array',
+            'logger' => 'array',
             'desired_settings' => 'array',
             'pending_settings' => 'array',
             'settings_applied_at' => 'datetime',

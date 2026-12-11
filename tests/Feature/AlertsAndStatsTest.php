@@ -50,7 +50,28 @@ it('gives day curves and totals with savings', function () {
         ->and($json['totals']['load_kwh'])->toBe(0.3)
         ->and($json['totals']['grid_kwh'])->toBe(0.15)          // half the hour in line mode at 300 W
         ->and($json['totals']['savings'])->toEqual(7.5)        // (0.3 - 0.15) kWh x 50
-        ->and($json['totals']['self_powered_pct'])->toEqual(50);
+        ->and($json['totals']['saved'])->toEqual(7.5)
+        ->and($json['totals']['wasted'])->toEqual(7.5)         // 0.15 kWh bought x 50
+        ->and($json['totals']['house_grid_kwh'])->toBe(0.15)
+        ->and($json['totals']['house_sun_kwh'] + $json['totals']['house_batt_kwh'])->toEqualWithDelta(0.15, 0.001)
+        ->and($json['totals']['self_powered_pct'])->toEqual(50)
+        ->and($json['series'][0])->toHaveKeys(['house_sun_w', 'house_batt_w', 'house_grid_w'])
+        ->and($json['series'][0]['house_grid_w'])->toEqual(300.0);   // first 5 minutes in line mode
+});
+
+it('splits every reading into where its energy came from and went', function () {
+    // line mode at night: the grid runs the house and charges the battery; plus own use
+    expect(GridEstimate::flows('L', 400, 52.0, 10, 0, 0, 230, 100))->toBe([
+        'house_sun' => 0.0, 'house_batt' => 0.0, 'house_grid' => 400.0, 'sun_batt' => 0.0, 'grid_batt' => 520.0, 'own_use' => 100.0,
+    ]);
+    // battery mode in the day: sun first, battery covers the rest; grid present, so own use still counts
+    $f = GridEstimate::flows('B', 1000, 52.0, 2, 0, 700, 230, 100);
+    expect($f['house_sun'] + $f['house_batt'])->toBe(1000.0)
+        ->and($f['house_sun'])->toBe(700.0)
+        ->and($f['sun_batt'])->toBe(104.0)
+        ->and($f['own_use'])->toBe(100.0);
+    // grid cut: nothing bought
+    expect(GridEstimate::flows('B', 300, 50.0, 0, 6, 0, 0, 100)['own_use'])->toBe(0.0);
 });
 
 it('values each day at the price in force that day', function () {

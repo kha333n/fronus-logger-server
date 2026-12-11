@@ -15,7 +15,11 @@ class SummaryAccumulator
     private int $covered = 0;
 
     /** @var array<string, float> */
-    private array $energyWh = ['pv_wh' => 0.0, 'load_wh' => 0.0, 'grid_wh' => 0.0, 'batt_charge_wh' => 0.0, 'batt_discharge_wh' => 0.0];
+    private array $energyWh = [
+        'pv_wh' => 0.0, 'load_wh' => 0.0, 'grid_wh' => 0.0, 'batt_charge_wh' => 0.0, 'batt_discharge_wh' => 0.0,
+        'house_sun_wh' => 0.0, 'house_batt_wh' => 0.0, 'house_grid_wh' => 0.0,
+        'sun_batt_wh' => 0.0, 'grid_batt_wh' => 0.0, 'own_use_wh' => 0.0,
+    ];
 
     /** @var array<string, array{sum: float, seconds: int}> time-weighted averages */
     private array $avg = [];
@@ -42,7 +46,11 @@ class SummaryAccumulator
 
         $this->energyWh['pv_wh'] += ($r->pv_w ?? 0) * $hours;
         $this->energyWh['load_wh'] += ($r->load_w ?? 0) * $hours;
-        $gridW = GridEstimate::watts($r->mode, $r->load_w, $r->batt_v, $r->batt_chg_a, $r->pv_w, $r->grid_v, (bool) $r->grid_connected, $this->lossW);
+        $flows = GridEstimate::flows($r->mode, $r->load_w, $r->batt_v, $r->batt_chg_a, $r->batt_dis_a, $r->pv_w, $r->grid_v, $this->lossW);
+        foreach ($flows as $key => $watts) {
+            $this->energyWh[$key.'_wh'] += $watts * $hours;
+        }
+        $gridW = $flows['house_grid'] + $flows['grid_batt'] + $flows['own_use'];
         $this->energyWh['grid_wh'] += $gridW * $hours;
         $this->average('grid_w', $gridW, $dt);
         if ($r->batt_v !== null) {

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Device;
+use App\Support\InverterSettings;
 
 /**
  * Keeps the app's settings and the logger's settings in step.
@@ -23,7 +24,7 @@ class SettingsSync
     /** @return array|null settings to send back to the logger, or null */
     public function sync(Device $device, array $payload): ?array
     {
-        $reported = array_intersect_key($payload['settings'] ?? [], Device::REMOTE_SETTINGS);
+        $reported = array_intersect_key($payload['settings'] ?? [], array_flip(Device::remoteKeys()));
         $loggerRev = (int) ($payload['settings_rev'] ?? 0);
 
         if ($loggerRev > $device->settings_rev) {
@@ -44,7 +45,7 @@ class SettingsSync
         $settling = $device->settings_applied_at !== null
             && $device->settings_applied_at->gt(now()->subSeconds(self::SETTLE_SECONDS));
         if ($settling) {
-            $reported = array_diff_key($reported, array_flip(Device::INVERTER_SETTINGS));
+            $reported = array_diff_key($reported, array_flip(InverterSettings::keys()));
         }
         if ($reported !== []) {
             $device->desired_settings = array_merge($device->desired_settings ?? [], $reported);

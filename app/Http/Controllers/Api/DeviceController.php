@@ -5,6 +5,9 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Device;
 use App\Services\SummaryBuilder;
+use App\Support\EnergyTotals;
+use App\Support\InverterSettings;
+use App\Support\TariffBook;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -32,10 +35,22 @@ class DeviceController extends Controller
         $hour = $device->summaries()->where('period', 'hour')
             ->where('period_start', $builder->periodStart('hour', $now))->first();
 
+        $energy = new EnergyTotals($device, new TariffBook($device));
+
         return response()->json([
             ...$this->deviceJson($device),
             'today' => $today,
             'this_hour' => $hour,
+            'today_totals' => $energy->totals(collect($today ? [$today] : [])),
+            // What the inverter reports now, in words (same values as settings 'reported').
+            'inverter' => InverterSettings::current($device->settings),
+            'logger' => [
+                'fw' => $device->firmware,
+                'ip' => $device->network['ip'] ?? null,
+                'ssid' => $device->network['ssid'] ?? null,
+                'last_upload_at' => $device->last_seen_at?->getTimestamp(),
+                ...($device->logger ?? []),
+            ],
         ]);
     }
 

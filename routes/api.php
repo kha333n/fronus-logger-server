@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AlertController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\DeviceController;
 use App\Http\Controllers\Api\IngestController;
+use App\Http\Controllers\Api\PushTokenController;
 use App\Http\Controllers\Api\SettingsController;
 use App\Http\Controllers\Api\StatsController;
 use Illuminate\Support\Facades\Route;
@@ -27,5 +28,7 @@ Route::prefix('v1')->group(function () {
         Route::get('devices/{device:name}/alerts', AlertController::class);
         Route::get('devices/{device:name}/settings', [SettingsController::class, 'show']);
         Route::put('devices/{device:name}/settings', [SettingsController::class, 'update'])->middleware('abilities:write');
+        Route::post('push-token', [PushTokenController::class, 'store']);
+        Route::delete('push-token', [PushTokenController::class, 'destroy']);
     });
 });

@@ -28,6 +28,9 @@ Wrong credentials give 422; more than 5 attempts a minute give 429.
 | `active_alerts` | Alerts still active |
 | `settings_pending` | A settings change has not reached the logger yet |
 | `local` | `{ip, ssid, bssid, port, username, password}` of the logger on its home Wi-Fi |
+| `today_totals` | Today's totals, same keys as the stats `totals` (split, `saved`, `wasted`) |
+| `inverter` | The inverter's settings as it reports them, in words (see Settings) |
+| `logger` | `{fw, ip, ssid, last_upload_at, rssi, free_heap, uptime_s, queued, thinned}` |
 
 **Live data.** Away from home, refresh `GET /devices/{name}` every ~10 s.
 At home (phone on the Wi-Fi named in `local.ssid`, or `local.ip` reachable),
@@ -92,11 +95,39 @@ month and year charts.
 | `year` | one row per month |
 | `total` | one row per year |
 
-`savings` = (load − grid import) × the price in force on each day (tariff history); `null` until a price is set. Month, year and total bars carry their own `savings`.
+Every reading is split into where its energy came from and went:
+
+| Key | Meaning |
+|---|---|
+| `house_sun_kwh`, `house_batt_kwh`, `house_grid_kwh` | the house load by source; they add up to `load_kwh` |
+| `sun_batt_kwh`, `grid_batt_kwh` | battery charging by source |
+| `own_use_kwh` | the inverter's own grid draw (`inverter_loss_w` while grid voltage is present) |
+| `losses_kwh` | (solar + grid + battery out) − (house + battery in): conversion losses, totals only |
+
+Line mode: the grid runs the house; solar charges the battery first and the grid
+the rest. Other modes: solar runs the house first, the battery covers the rest.
+`grid_kwh` = house_grid + grid_batt + own_use.
+
+- `self_powered_pct` = (house_sun + house_batt) / load
+- `saved` = (house_sun + house_batt) kWh × the price in force each day: energy not bought
+- `wasted` = `grid_kwh` × the price in force each day: everything bought
+- `savings` = `saved` (old name)
+
+Both are `null` until a price is set. Month, year and total bars carry their own
+split, `saved`, `wasted` and `self_powered_pct`; day points carry
+`house_sun_w`, `house_batt_w`, `house_grid_w`.
 
 ## Settings
 
-`GET /devices/{name}/settings` → `{desired, reported, pending, settings_rev, applied_rev, tariff_per_kwh, currency}`
+`GET /devices/{name}/settings` → `{desired, reported, pending, settings_rev, applied_rev, tariff_per_kwh, currency, grid_lost_alert_soc, inverter_loss_w, tariff_history, options}`
+
+Inverter settings are words in the API (`"charger_priority": "solar_only"`,
+`"buzzer": "off"`); the server turns them into the inverter's codes for the
+logger (config `fronus.inverter_codes`, checked on this inverter). `options`
+describes every inverter setting the app may change: `label`, `group`, `type`
+(`choice` or `number`), `unit`, allowed `values`, display `labels`, `help`.
+`battery_type` is reported but not offered: a wrong type changes how the
+battery is charged.
 
 `PUT /devices/{name}/settings` with any of:
 
@@ -104,16 +135,29 @@ month and year charts.
 |---|---|---|
 | `grid_mode` | `auto`, `on`, `off` | Logger's grid relay (not an inverter setting) |
 | `grid_on_soc` / `grid_off_soc` | 5–95 / 10–100, off must be above on | Logger's grid relay |
-| `output_priority` | 0 utility first, 1 solar first, 2 SBU | Inverter |
-| `charger_priority` | 0 utility, 1 solar, 2 solar + utility, 3 solar only | Inverter |
+| `output_priority` | `sbu`, `solar_first`, `utility_first` | Inverter |
+| `charger_priority` | `solar_only`, `solar_first`, `solar_and_grid` | Inverter |
+| `max_charge_a`, `max_ac_charge_a` | A, from `options` | Inverter |
+| `bulk_v`, `float_v`, `cutoff_v`, `back_to_grid_v`, `back_to_battery_v` | V, from `options` (`back_to_battery_v` 0 = battery full) | Inverter; must fit together (float ≤ bulk, cut-off < to grid < to battery) |
+| `input_range` | `appliance`, `ups` | Inverter |
+| `buzzer`, `backlight`, `source_alarm`, `lcd_return`, `power_saving`, `overload_restart`, `over_temp_restart`, `overload_bypass`, `fault_record` | `on`, `off` | Inverter |
 | `tariff_per_kwh`, `currency` | price per kWh | Server only (savings); each change is kept in `tariff_history` |
 | `grid_lost_alert_soc` | 5–95, or null | Server only: alert when the grid is lost and the battery is at or below this % (default 30). A grid cut alone is only an `info` entry |
 | `inverter_loss_w` | 0–500 W | Server only: the inverter's own draw from the grid while it is connected (default 100), added to the grid estimate |
 | `tariff_from` | `YYYY-MM-DD` (optional) | Date the new price starts; default now. Use it to enter past prices |
 
 Logger settings reach the logger with its next upload (about 10 s); `pending`
-turns false once it confirms. Changes made on the logger's own page show up
-here as well.
+turns false once it confirms. The logger sends an inverter command only for a
+value that differs from what the inverter reports. Changes made on the
+logger's own page show up here as well.
+
+## Push notifications
+
+`POST /push-token` `{token, platform: "android"}` → 204 registers the phone's
+Firebase Cloud Messaging token; `DELETE /push-token` `{token}` removes it.
+New `warning` and `fault` alerts are pushed (notification channel `alerts`,
+data `{type: "alert_open", code, severity, started_at}`). Needs
+`FCM_CREDENTIALS` (service-account JSON path) on the server.
 
 ## Alerts
 
