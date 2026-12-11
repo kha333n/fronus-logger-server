@@ -11,6 +11,7 @@ class Device extends Model
     protected $fillable = [
         'name', 'model', 'firmware', 'settings', 'warnings_raw', 'dirty_since', 'last_seen_at',
         'network', 'desired_settings', 'settings_rev', 'applied_rev', 'tariff_per_kwh', 'currency',
+        'pending_settings', 'settings_applied_at',
     ];
 
     /** Settings the app may change and the logger applies, with their rules. */
@@ -22,12 +23,17 @@ class Device extends Model
         'charger_priority' => ['integer', 'in:0,1,2,3'],   // 0 utility, 1 solar, 2 solar+utility, 3 solar only
     ];
 
+    /** Settings stored in the inverter itself: the logger only learns their new value on its next QPIRI poll. */
+    public const INVERTER_SETTINGS = ['output_priority', 'charger_priority'];
+
     protected function casts(): array
     {
         return [
             'settings' => 'array',
             'network' => 'array',
             'desired_settings' => 'array',
+            'pending_settings' => 'array',
+            'settings_applied_at' => 'datetime',
             'settings_rev' => 'integer',
             'applied_rev' => 'integer',
             'tariff_per_kwh' => 'float',

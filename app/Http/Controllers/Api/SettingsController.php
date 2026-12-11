@@ -29,7 +29,12 @@ class SettingsController extends Controller
             'currency' => ['sometimes', 'string', 'max:8'],
         ]);
 
-        $remote = array_intersect_key($data, Device::REMOTE_SETTINGS);
+        $current = $device->desired_settings ?? $device->settings ?? [];
+        $remote = array_filter(
+            array_intersect_key($data, Device::REMOTE_SETTINGS),
+            fn ($value, $key) => ! array_key_exists($key, $current) || $current[$key] != $value,
+            ARRAY_FILTER_USE_BOTH,
+        );
         $merged = array_merge($device->desired_settings ?? $device->settings ?? [], $remote);
         if (isset($merged['grid_on_soc'], $merged['grid_off_soc']) && $merged['grid_off_soc'] <= $merged['grid_on_soc']) {
             throw ValidationException::withMessages(['grid_off_soc' => 'Grid off % must be above grid on %.']);
