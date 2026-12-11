@@ -19,7 +19,7 @@ it('shows the inverter settings, logger health and today in the device details',
         ->assertJsonPath('inverter.output_priority', 'sbu')
         ->assertJsonPath('inverter.charger_priority', 'solar_only')
         ->assertJsonPath('inverter.buzzer', 'off')
-        ->assertJsonPath('inverter.battery_type', 6)
+        ->assertJsonPath('inverter.battery_type', 'LiFePO4 (LIL)')
         ->assertJsonPath('logger.rssi', -61)
         ->assertJsonPath('logger.queued', 1)
         ->assertJsonPath('logger.fw', '0.1.0')

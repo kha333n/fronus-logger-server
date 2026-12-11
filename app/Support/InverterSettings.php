@@ -24,6 +24,9 @@ class InverterSettings
         'fault_record' => ['Record fault codes', 'Keeps a history of faults in the inverter.'],
     ];
 
+    /** Battery type codes as the inverter's LCD names them (program 05). Read-only in the app. */
+    public const BATTERY_TYPES = [0 => 'AGM', 1 => 'Flooded', 2 => 'User defined', 6 => 'LiFePO4 (LIL)'];
+
     /** Every inverter setting key, in the order the app shows them. */
     public static function keys(): array
     {
@@ -143,6 +146,7 @@ class InverterSettings
             $values[$key] = match (true) {
                 isset($codes[$key]) => array_search((int) $value, $codes[$key], true) ?: (int) $value,
                 $key === 'input_range' => (int) $value === 1 ? 'ups' : 'appliance',
+                $key === 'battery_type' => self::BATTERY_TYPES[(int) $value] ?? 'Type '.(int) $value,
                 isset(self::FLAGS[$key]) => $value ? 'on' : 'off',
                 default => $value,
             };
