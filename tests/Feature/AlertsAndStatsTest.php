@@ -92,7 +92,7 @@ it('adds the inverter own use to grid import while the grid is connected', funct
     expect(GridEstimate::watts('L', 300, 52.0, 0, 0, 230, true, 100))->toBe(400.0)     // load + own use
         ->and(GridEstimate::watts('B', 300, 52.0, 0, 0, 230, true, 100))->toBe(100.0)   // battery mode, grid still feeds the inverter
         ->and(GridEstimate::watts('B', 300, 52.0, 0, 0, 0, true, 100))->toBe(0.0)       // grid absent
-        ->and(GridEstimate::watts('B', 300, 52.0, 0, 0, 230, false, 100))->toBe(0.0);   // relay cut the grid
+        ->and(GridEstimate::watts('B', 300, 52.0, 0, 0, 230, false, 100))->toBe(100.0); // relay state ignored: voltage decides
 
     $device = Device::create(['name' => 'fronus-inverter', 'inverter_loss_w' => 120]);
     $builder = app(SummaryBuilder::class);
