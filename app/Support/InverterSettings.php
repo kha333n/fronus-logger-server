@@ -64,7 +64,7 @@ class InverterSettings
             ],
             'max_ac_charge_a' => [
                 'label' => 'Max grid charging current', 'group' => 'Charging', 'type' => 'number', 'unit' => 'A',
-                'values' => [2, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
+                'values' => [2, 10, 20, 30, 40, 50, 60],   // what this inverter lists (QMUCHGCR)
                 'help' => 'Limit when the battery charges from the grid.',
             ],
             'bulk_v' => [
