@@ -3,8 +3,15 @@
 namespace App\Support;
 
 /**
- * The inverter settings the app may change, and their translation between
- * the API (words: "solar_only", "on") and the logger (the inverter's codes).
+ * The inverter's settings as the app shows them, the few it may change, and
+ * their translation between the API (words: "solar_only", "on") and the
+ * logger (the inverter's codes).
+ *
+ * Only the two priorities can be changed from the app (the owner's choice);
+ * everything else is set on the inverter itself and only shown. The battery
+ * switch points are not shown at all: with a LiFePO4 battery the inverter uses
+ * percentages for them, which it does not report, so the volts it does report
+ * are not in use.
  *
  * The codes for the two priorities differ between inverter firmwares, so they
  * live in config/fronus.php (inverter_codes) and can be corrected without code.
@@ -27,17 +34,35 @@ class InverterSettings
     /** Battery type codes as the inverter's LCD names them (program 05). Read-only in the app. */
     public const BATTERY_TYPES = [0 => 'AGM', 1 => 'Flooded', 2 => 'User defined', 6 => 'LiFePO4 (LIL)'];
 
-    /** Every inverter setting key, in the order the app shows them. */
+    /** Settings the app may change. The logger refuses all others too. */
+    public const EDITABLE = ['output_priority', 'charger_priority'];
+
+    /** Reported but not shown: not what the inverter uses with a LiFePO4 battery (it uses %). */
+    public const HIDDEN = ['back_to_grid_v', 'back_to_battery_v', 'cutoff_v'];
+
+    /** Keys the app may change. */
     public static function keys(): array
     {
-        return array_keys(self::options());
+        return self::EDITABLE;
+    }
+
+    /** How to draw the settings the app may change (see describe()). */
+    public static function options(): array
+    {
+        return array_intersect_key(self::describe(), array_flip(self::EDITABLE));
+    }
+
+    /** Labels, units and value names for every setting the app shows, editable or not. */
+    public static function display(): array
+    {
+        return array_diff_key(self::describe(), array_flip(self::HIDDEN));
     }
 
     /**
      * What the app needs to draw each setting: label, group, type, allowed values
      * (API form), display names, and a one-line explanation.
      */
-    public static function options(): array
+    private static function describe(): array
     {
         $codes = config('fronus.inverter_codes');
         $volts = fn (float $from, float $to, float $step) => array_map(
@@ -100,6 +125,10 @@ class InverterSettings
                 'help' => 'UPS switches faster but accepts a narrower grid voltage.',
             ],
         ];
+        $options['battery_type'] = [
+            'label' => 'Battery type', 'group' => 'Battery', 'type' => 'choice',
+            'values' => array_values(self::BATTERY_TYPES), 'help' => 'Set on the inverter.',
+        ];
         foreach (self::FLAGS as $key => [$label, $help]) {
             $options[$key] = [
                 'label' => $label, 'group' => 'Inverter', 'type' => 'choice',
@@ -156,10 +185,10 @@ class InverterSettings
         return $values;
     }
 
-    /** Only the inverter's settings from a reported/desired array, in API form. */
+    /** The inverter's settings from a reported array, in API form, without the hidden ones. */
     public static function current(?array $settings): array
     {
-        $keys = [...self::keys(), 'battery_type'];
+        $keys = array_keys(self::display());
 
         return self::toApi(array_intersect_key($settings ?? [], array_flip($keys))) ?? [];
     }

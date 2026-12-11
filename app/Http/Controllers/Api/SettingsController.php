@@ -111,7 +111,8 @@ class SettingsController extends Controller
             'grid_lost_alert_soc' => $device->grid_lost_alert_soc,
             'inverter_loss_w' => $device->lossW(),
             'tariff_history' => $device->tariffs()->orderByDesc('effective_from')->orderByDesc('id')->limit(50)->get(),
-            'options' => InverterSettings::options(),
+            'options' => InverterSettings::options(),   // what the app may change
+            'display' => InverterSettings::display(),   // labels for everything it shows
         ];
     }
 }

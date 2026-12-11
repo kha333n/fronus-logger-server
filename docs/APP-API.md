@@ -124,10 +124,13 @@ split, `saved`, `wasted` and `self_powered_pct`; day points carry
 Inverter settings are words in the API (`"charger_priority": "solar_only"`,
 `"buzzer": "off"`); the server turns them into the inverter's codes for the
 logger (config `fronus.inverter_codes`, checked on this inverter). `options`
-describes every inverter setting the app may change: `label`, `group`, `type`
-(`choice` or `number`), `unit`, allowed `values`, display `labels`, `help`.
-`battery_type` is reported but not offered: a wrong type changes how the
-battery is charged.
+describes the inverter settings the app may change: only `output_priority`
+and `charger_priority` (`label`, `group`, `type`, allowed `values`, display
+`labels`, `help`). Everything else is set on the inverter itself; `display`
+gives labels, units and value names for showing it read-only. The battery
+switch voltages (`back_to_grid_v`, `back_to_battery_v`, `cutoff_v`) are not
+shown: with a LiFePO4 battery the inverter uses percentages for these, which
+it does not report over PI30 (QDOP is refused).
 
 `PUT /devices/{name}/settings` with any of:
 
@@ -137,10 +140,6 @@ battery is charged.
 | `grid_on_soc` / `grid_off_soc` | 5–95 / 10–100, off must be above on | Logger's grid relay |
 | `output_priority` | `sbu`, `solar_first`, `utility_first` | Inverter |
 | `charger_priority` | `solar_only`, `solar_first`, `solar_and_grid` | Inverter |
-| `max_charge_a`, `max_ac_charge_a` | A, from `options` | Inverter |
-| `bulk_v`, `float_v`, `cutoff_v`, `back_to_grid_v`, `back_to_battery_v` | V, from `options` (`back_to_battery_v` 0 = battery full) | Inverter; must fit together (float ≤ bulk, cut-off < to grid < to battery) |
-| `input_range` | `appliance`, `ups` | Inverter |
-| `buzzer`, `backlight`, `source_alarm`, `lcd_return`, `power_saving`, `overload_restart`, `over_temp_restart`, `overload_bypass`, `fault_record` | `on`, `off` | Inverter |
 | `tariff_per_kwh`, `currency` | price per kWh | Server only (savings); each change is kept in `tariff_history` |
 | `grid_lost_alert_soc` | 5–95, or null | Server only: alert when the grid is lost and the battery is at or below this % (default 30). A grid cut alone is only an `info` entry |
 | `inverter_loss_w` | 0–500 W | Server only: the inverter's own draw from the grid while it is connected (default 100), added to the grid estimate |
@@ -148,7 +147,8 @@ battery is charged.
 
 Logger settings reach the logger with its next upload (about 10 s); `pending`
 turns false once it confirms. The logger sends an inverter command only for a
-value that differs from what the inverter reports. Changes made on the
+value that differs from what the inverter reports, and refuses any inverter
+setting other than the two priorities. Other keys in a PUT are ignored. Changes made on the
 logger's own page show up here as well.
 
 ## Push notifications

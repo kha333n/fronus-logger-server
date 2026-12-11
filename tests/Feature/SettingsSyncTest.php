@@ -96,33 +96,33 @@ it('speaks words to the app and codes to the logger', function () {
         ->assertJsonPath('reported.charger_priority', 'solar_and_grid')
         ->assertJsonPath('reported.buzzer', 'on')
         ->assertJsonPath('options.charger_priority.values', ['solar_only', 'solar_first', 'solar_and_grid'])
-        ->assertJsonPath('options.back_to_battery_v.labels.0', 'Battery full')
-        ->assertSee('"labels":{"0":"Battery full"}', false)
-        ->assertJsonMissingPath('options.battery_type');   // shown, never changed from the app
+        ->assertJsonPath('display.bulk_v.label', 'Bulk charging voltage')
+        ->assertJsonPath('display.battery_type.label', 'Battery type')
+        ->assertJsonMissingPath('display.back_to_grid_v');   // LiFePO4: the inverter uses % instead
 
     $this->withToken($app)->putJson('/api/v1/devices/fronus-inverter/settings', [
-        'charger_priority' => 'solar_only', 'buzzer' => 'off', 'float_v' => 56.4, 'output_priority' => 'sbu',
-    ])->assertOk()->assertJsonPath('desired.charger_priority', 'solar_only')->assertJsonPath('desired.buzzer', 'off');
+        'charger_priority' => 'solar_only', 'output_priority' => 'sbu',
+    ])->assertOk()->assertJsonPath('desired.charger_priority', 'solar_only');
 
     // only what changed goes to the logger, as codes
-    expect(upload($device, ['settings_rev' => 0])->json('settings'))
-        ->toEqualCanonicalizing(['charger_priority' => 2, 'buzzer' => 0, 'float_v' => 56.4]);
+    expect(upload($device, ['settings_rev' => 0])->json('settings'))->toBe(['charger_priority' => 2]);
 });
 
-it('refuses settings that do not fit together or are not offered', function () {
+it('only lets the app change the relay and the two priorities', function () {
     $device = deviceToken();
-    upload($device, ['settings_rev' => 0, 'settings' => ['back_to_grid_v' => 46.0, 'back_to_battery_v' => 54.0, 'cutoff_v' => 42.0, 'bulk_v' => 56.0]]);
+    upload($device, ['settings_rev' => 0, 'settings' => ['charger_priority' => 2, 'buzzer' => 1, 'float_v' => 57.2, 'battery_type' => 6]]);
     $app = appToken();
 
-    $this->withToken($app)->putJson('/api/v1/devices/fronus-inverter/settings', ['back_to_battery_v' => 45])
-        ->assertStatus(422)->assertJsonValidationErrors('back_to_battery_v');
-    $this->withToken($app)->putJson('/api/v1/devices/fronus-inverter/settings', ['back_to_grid_v' => 51, 'back_to_battery_v' => 0])
-        ->assertOk();                                                   // 0 = battery full, always above
-    $this->withToken($app)->putJson('/api/v1/devices/fronus-inverter/settings', ['float_v' => 57.0])
-        ->assertStatus(422)->assertJsonValidationErrors('float_v');     // above bulk 56.0
-    $this->withToken($app)->putJson('/api/v1/devices/fronus-inverter/settings', ['charger_priority' => 3])
-        ->assertStatus(422);                                            // codes are not accepted from the app
-    $this->withToken($app)->putJson('/api/v1/devices/fronus-inverter/settings', ['battery_type' => 'agm'])
+    $this->withToken($app)->getJson('/api/v1/devices/fronus-inverter/settings')
+        ->assertJsonPath('options', fn ($o) => array_keys($o) === ['output_priority', 'charger_priority']);
+    $this->withToken($app)->getJson('/api/v1/devices/fronus-inverter')
+        ->assertJsonPath('inverter.float_v', 57.2)               // still shown, read-only
+        ->assertJsonMissingPath('inverter.back_to_grid_v');
+    $this->withToken($app)->putJson('/api/v1/devices/fronus-inverter/settings', ['buzzer' => 'off', 'float_v' => 56.0, 'max_charge_a' => 60])
         ->assertOk();
-    expect(Device::first()->pending_settings)->not->toHaveKey('battery_type');
+    expect(Device::first()->settings_rev)->toBe(0)               // nothing to send
+        ->and(upload($device, ['settings_rev' => 0])->json('settings'))->toBeNull();
+    $this->withToken($app)->putJson('/api/v1/devices/fronus-inverter/settings', ['charger_priority' => 3])
+        ->assertStatus(422);                                     // codes are not accepted from the app
+
 });
