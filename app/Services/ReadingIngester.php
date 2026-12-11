@@ -87,8 +87,23 @@ class ReadingIngester
         foreach (Reading::FLAGS as $key) {
             $row[$key] = filter_var($reading[$key] ?? false, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? false;
         }
+        if (self::bypassBlind($row)) {
+            $row['load_w'] = $row['load_va'] = $row['load_pct'] = null;   // not measured, not zero
+        }
 
         return $row;
+    }
+
+    /**
+     * In line mode with the grid passed straight through (not charging), Voltronic
+     * inverters stop measuring the load and report exactly 0 W / 0 VA / 0 % while
+     * the output is live. Those zeros are "unknown", not "nothing used".
+     */
+    public static function bypassBlind(array $r): bool
+    {
+        return ($r['mode'] ?? null) === 'L'
+            && ($r['load_w'] ?? null) === 0.0 && ($r['load_va'] ?? null) === 0.0 && ($r['load_pct'] ?? null) === 0.0
+            && ($r['out_v'] ?? 0) > 100;
     }
 
     /** Keep only short keys with scalar values, so the JSON column stays small. */

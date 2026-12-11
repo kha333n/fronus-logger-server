@@ -99,6 +99,8 @@ class StatsController extends Controller
         return [
             ...$kwh,
             'self_powered_pct' => $kwh['load_kwh'] > 0 ? round($fromSun / $kwh['load_kwh'] * 100, 1) : null,
+            // time the inverter could not measure the load (line mode, bypass): those hours count no load
+            'load_unknown_hours' => round($days->sum('load_unknown_seconds') / 3600, 1),
             'savings' => $this->savings($days, $book),
             'currency' => $device->currency,
             'grid_is_estimate' => true,

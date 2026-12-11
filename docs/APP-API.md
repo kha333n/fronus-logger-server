@@ -69,6 +69,7 @@ Defaults: last 24 h (5min), 48 h (hour) or 30 days (day). Each row:
 | `temp_c_max` | Inverter heatsink |
 | `battery_mode_seconds`, `line_mode_seconds` | Time in inverter mode B / L |
 | `grid_relay_off_seconds` | Time the logger's grid relay had the grid disconnected |
+| `load_unknown_seconds` | Time the inverter could not measure the load (line mode passing the grid straight through reports 0 W; stored as `null`, not counted) |
 
 Use 5-minute rows for day charts, hourly for week charts and daily for
 month and year charts.
