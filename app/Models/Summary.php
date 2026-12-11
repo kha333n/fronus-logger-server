@@ -13,7 +13,7 @@ class Summary extends Model
         'pv_w_max', 'pv_w_avg', 'load_w_max', 'load_w_avg', 'grid_wh', 'grid_w_avg',
         'soc_min', 'soc_max', 'soc_avg', 'soc_end', 'batt_v_min', 'batt_v_max', 'batt_v_avg',
         'grid_v_min', 'grid_v_max', 'grid_v_avg', 'temp_c_max',
-        'battery_mode_seconds', 'line_mode_seconds', 'grid_relay_off_seconds', 'load_unknown_seconds',
+        'battery_mode_seconds', 'line_mode_seconds', 'grid_relay_off_seconds',
     ];
 
     protected $guarded = [];
@@ -25,7 +25,7 @@ class Summary extends Model
         return array_merge(
             ['period_start' => 'integer', 'samples' => 'integer', 'covered_seconds' => 'integer'],
             array_fill_keys(self::VALUES, 'float'),
-            array_fill_keys(['battery_mode_seconds', 'line_mode_seconds', 'grid_relay_off_seconds', 'load_unknown_seconds'], 'integer'),
+            array_fill_keys(['battery_mode_seconds', 'line_mode_seconds', 'grid_relay_off_seconds'], 'integer'),
         );
     }
 

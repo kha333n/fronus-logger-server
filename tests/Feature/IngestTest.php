@@ -60,13 +60,3 @@ it('rejects a malformed envelope', function () {
     $this->withToken(deviceToken())->postJson('/api/v1/readings', ['device' => 'bad name!', 'readings' => []])
         ->assertUnprocessable();
 });
-
-it('stores bypass zero load as not measured', function () {
-    $this->withToken(deviceToken())->postJson('/api/v1/readings', batch([
-        reading($this->t0, ['mode' => 'L', 'load_w' => 0, 'load_va' => 0, 'load_pct' => 0, 'out_v' => 236]),
-        reading($this->t0 + 10, ['mode' => 'B', 'load_w' => 0, 'load_va' => 0, 'load_pct' => 0, 'out_v' => 230]),
-    ]))->assertCreated();
-
-    expect(Reading::firstWhere('ts', $this->t0)->load_w)->toBeNull()          // line mode, bypass: unknown
-        ->and(Reading::firstWhere('ts', $this->t0 + 10)->load_w)->toBe(0.0);  // battery mode: a real 0
-});

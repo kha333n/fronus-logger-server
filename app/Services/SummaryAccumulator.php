@@ -34,8 +34,6 @@ class SummaryAccumulator
 
     private int $relayOffSeconds = 0;
 
-    private int $loadUnknownSeconds = 0;
-
     public function add(Reading $r, int $dt): void
     {
         $this->samples++;
@@ -44,9 +42,6 @@ class SummaryAccumulator
 
         $this->energyWh['pv_wh'] += ($r->pv_w ?? 0) * $hours;
         $this->energyWh['load_wh'] += ($r->load_w ?? 0) * $hours;
-        if ($r->load_w === null) {
-            $this->loadUnknownSeconds += $dt;   // inverter in bypass: load not measured
-        }
         $gridW = GridEstimate::watts($r->mode, $r->load_w, $r->batt_v, $r->batt_chg_a, $r->pv_w, $r->grid_v, (bool) $r->grid_connected, $this->lossW);
         $this->energyWh['grid_wh'] += $gridW * $hours;
         $this->average('grid_w', $gridW, $dt);
@@ -100,7 +95,6 @@ class SummaryAccumulator
             'battery_mode_seconds' => $this->batterySeconds,
             'line_mode_seconds' => $this->lineSeconds,
             'grid_relay_off_seconds' => $this->relayOffSeconds,
-            'load_unknown_seconds' => $this->loadUnknownSeconds,
         ];
     }
 
