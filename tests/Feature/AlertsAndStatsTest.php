@@ -52,3 +52,23 @@ it('gives day curves and totals with savings', function () {
         ->and($json['totals']['savings'])->toEqual(7.5)        // (0.3 - 0.15) kWh x 50
         ->and($json['totals']['self_powered_pct'])->toEqual(50);
 });
+
+it('values each day at the price in force that day', function () {
+    $device = Device::create(['name' => 'fronus-inverter']);
+    $builder = app(SummaryBuilder::class);
+    $day1 = $builder->periodStart('day', time() - 10 * 86400);
+    $day2 = $builder->periodEnd('day', $day1);
+    foreach ([$day1, $day2] as $day) {
+        \App\Models\Summary::create(['device_id' => $device->id, 'period' => 'day', 'period_start' => $day,
+            'samples' => 1, 'covered_seconds' => 86400, 'load_wh' => 10000, 'grid_wh' => 0]);
+    }
+    $token = appToken();
+    // 40 from day 1, then 60 from day 2 (back-dated)
+    $this->withToken($token)->putJson('/api/v1/devices/fronus-inverter/settings', ['tariff_per_kwh' => 40, 'tariff_from' => date('Y-m-d', $day1 + 5 * 3600)])->assertOk();
+    $this->withToken($token)->putJson('/api/v1/devices/fronus-inverter/settings', ['tariff_per_kwh' => 60, 'tariff_from' => date('Y-m-d', $day2 + 5 * 3600)])
+        ->assertOk()->assertJsonCount(2, 'tariff_history');
+
+    $month = date('Y-m-d', $day1 + 5 * 3600);
+    $json = $this->withToken($token)->getJson("/api/v1/devices/fronus-inverter/stats?range=total")->assertOk()->json();
+    expect($json['totals']['savings'])->toEqual(1000.0);   // 10 kWh x 40 + 10 kWh x 60
+});

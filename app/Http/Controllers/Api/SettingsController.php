@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Device;
 use App\Services\SettingsSync;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -27,6 +28,7 @@ class SettingsController extends Controller
             ...$rules,
             'tariff_per_kwh' => ['sometimes', 'nullable', 'numeric', 'between:0,1000'],
             'currency' => ['sometimes', 'string', 'max:8'],
+            'tariff_from' => ['sometimes', 'date_format:Y-m-d'],   // back-date a price; default: now
         ]);
 
         $current = $device->desired_settings ?? $device->settings ?? [];
@@ -40,10 +42,22 @@ class SettingsController extends Controller
             throw ValidationException::withMessages(['grid_off_soc' => 'Grid off % must be above grid on %.']);
         }
 
+        $newRate = array_key_exists('tariff_per_kwh', $data) && $data['tariff_per_kwh'] !== null
+            && (float) $data['tariff_per_kwh'] !== (float) $device->tariff_per_kwh;
         foreach (['tariff_per_kwh', 'currency'] as $key) {
             if (array_key_exists($key, $data)) {
                 $device->{$key} = $data[$key];
             }
+        }
+        if ($newRate || isset($data['tariff_from'])) {
+            $from = isset($data['tariff_from'])
+                ? CarbonImmutable::parse($data['tariff_from'], config('fronus.timezone'))->startOfDay()->getTimestamp()
+                : time();
+            $device->tariffs()->create([
+                'rate_per_kwh' => $device->tariff_per_kwh,
+                'currency' => $device->currency,
+                'effective_from' => $from,
+            ]);
         }
         $remote !== [] ? $sync->change($device, $remote) : $device->save();
 
@@ -60,6 +74,7 @@ class SettingsController extends Controller
             'applied_rev' => $device->applied_rev,
             'tariff_per_kwh' => $device->tariff_per_kwh,
             'currency' => $device->currency,
+            'tariff_history' => $device->tariffs()->orderByDesc('effective_from')->orderByDesc('id')->limit(50)->get(),
         ];
     }
 }

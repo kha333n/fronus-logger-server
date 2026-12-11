@@ -52,6 +52,11 @@ class Device extends Model
         return $this->hasOne(Reading::class)->ofMany('ts', 'max');
     }
 
+    public function tariffs(): HasMany
+    {
+        return $this->hasMany(Tariff::class);
+    }
+
     public function alerts(): HasMany
     {
         return $this->hasMany(Alert::class);

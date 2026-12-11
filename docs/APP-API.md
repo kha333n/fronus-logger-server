@@ -92,7 +92,7 @@ month and year charts.
 | `year` | one row per month |
 | `total` | one row per year |
 
-`savings` = (load − grid import) × tariff; `null` until a tariff is set.
+`savings` = (load − grid import) × the price in force on each day (tariff history); `null` until a price is set. Month, year and total bars carry their own `savings`.
 
 ## Settings
 
@@ -106,7 +106,8 @@ month and year charts.
 | `grid_on_soc` / `grid_off_soc` | 5–95 / 10–100, off must be above on | Logger's grid relay |
 | `output_priority` | 0 utility first, 1 solar first, 2 SBU | Inverter |
 | `charger_priority` | 0 utility, 1 solar, 2 solar + utility, 3 solar only | Inverter |
-| `tariff_per_kwh`, `currency` | price per kWh | Server only (savings) |
+| `tariff_per_kwh`, `currency` | price per kWh | Server only (savings); each change is kept in `tariff_history` |
+| `tariff_from` | `YYYY-MM-DD` (optional) | Date the new price starts; default now. Use it to enter past prices |
 
 Logger settings reach the logger with its next upload (about 10 s); `pending`
 turns false once it confirms. Changes made on the logger's own page show up
