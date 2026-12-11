@@ -8,6 +8,8 @@ use App\Support\GridEstimate;
 /** Running totals for one summary period. */
 class SummaryAccumulator
 {
+    public function __construct(private int $lossW = 0) {}
+
     private int $samples = 0;
 
     private int $covered = 0;
@@ -40,7 +42,7 @@ class SummaryAccumulator
 
         $this->energyWh['pv_wh'] += ($r->pv_w ?? 0) * $hours;
         $this->energyWh['load_wh'] += ($r->load_w ?? 0) * $hours;
-        $gridW = GridEstimate::watts($r->mode, $r->load_w, $r->batt_v, $r->batt_chg_a, $r->pv_w);
+        $gridW = GridEstimate::watts($r->mode, $r->load_w, $r->batt_v, $r->batt_chg_a, $r->pv_w, $r->grid_v, (bool) $r->grid_connected, $this->lossW);
         $this->energyWh['grid_wh'] += $gridW * $hours;
         $this->average('grid_w', $gridW, $dt);
         if ($r->batt_v !== null) {

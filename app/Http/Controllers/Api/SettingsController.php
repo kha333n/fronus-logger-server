@@ -29,6 +29,8 @@ class SettingsController extends Controller
             'tariff_per_kwh' => ['sometimes', 'nullable', 'numeric', 'between:0,1000'],
             'currency' => ['sometimes', 'string', 'max:8'],
             'tariff_from' => ['sometimes', 'date_format:Y-m-d'],   // back-date a price; default: now
+            'grid_lost_alert_soc' => ['sometimes', 'nullable', 'integer', 'between:5,95'],  // null: never alert
+            'inverter_loss_w' => ['sometimes', 'integer', 'between:0,500'],                 // inverter's own grid draw
         ]);
 
         $current = $device->desired_settings ?? $device->settings ?? [];
@@ -48,6 +50,12 @@ class SettingsController extends Controller
             if (array_key_exists($key, $data)) {
                 $device->{$key} = $data[$key];
             }
+        }
+        if (array_key_exists('inverter_loss_w', $data)) {
+            $device->inverter_loss_w = $data['inverter_loss_w'];
+        }
+        if (array_key_exists('grid_lost_alert_soc', $data)) {
+            $device->grid_lost_alert_soc = $data['grid_lost_alert_soc'];
         }
         if ($newRate || isset($data['tariff_from'])) {
             $from = isset($data['tariff_from'])
@@ -74,6 +82,8 @@ class SettingsController extends Controller
             'applied_rev' => $device->applied_rev,
             'tariff_per_kwh' => $device->tariff_per_kwh,
             'currency' => $device->currency,
+            'grid_lost_alert_soc' => $device->grid_lost_alert_soc,
+            'inverter_loss_w' => $device->lossW(),
             'tariff_history' => $device->tariffs()->orderByDesc('effective_from')->orderByDesc('id')->limit(50)->get(),
         ];
     }

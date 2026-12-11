@@ -58,7 +58,8 @@ class ReadingIngester
             }
 
             $this->alerts->seen($device, time());
-            $this->alerts->syncWarnings($device, $device->warnings_raw, time());
+            $latest = $rows === [] ? null : array_reduce($rows, fn ($a, $r) => $a === null || $r['ts'] > $a['ts'] ? $r : $a);
+            $this->alerts->syncWarnings($device, $device->warnings_raw, time(), $latest['soc'] ?? $device->latestReading?->soc);
 
             return $inserted;
         });

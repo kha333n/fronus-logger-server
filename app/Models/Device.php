@@ -11,7 +11,7 @@ class Device extends Model
     protected $fillable = [
         'name', 'model', 'firmware', 'settings', 'warnings_raw', 'dirty_since', 'last_seen_at',
         'network', 'desired_settings', 'settings_rev', 'applied_rev', 'tariff_per_kwh', 'currency',
-        'pending_settings', 'settings_applied_at',
+        'pending_settings', 'settings_applied_at', 'grid_lost_alert_soc', 'inverter_loss_w',
     ];
 
     /** Settings the app may change and the logger applies, with their rules. */
@@ -34,6 +34,8 @@ class Device extends Model
             'desired_settings' => 'array',
             'pending_settings' => 'array',
             'settings_applied_at' => 'datetime',
+            'grid_lost_alert_soc' => 'integer',
+            'inverter_loss_w' => 'integer',
             'settings_rev' => 'integer',
             'applied_rev' => 'integer',
             'tariff_per_kwh' => 'float',
@@ -68,6 +70,12 @@ class Device extends Model
     }
 
     /** Remember the oldest reading that summaries have not yet included. */
+    /** The inverter's own draw from the grid, in watts. */
+    public function lossW(): int
+    {
+        return $this->inverter_loss_w ?? 100;
+    }
+
     public function markDirty(int $ts): void
     {
         if ($this->dirty_since === null || $ts < $this->dirty_since) {

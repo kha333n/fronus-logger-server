@@ -32,7 +32,7 @@ it('estimates grid import only in line mode', function () {
 });
 
 it('gives day curves and totals with savings', function () {
-    $device = Device::create(['name' => 'fronus-inverter', 'tariff_per_kwh' => 50]);
+    $device = Device::create(['name' => 'fronus-inverter', 'tariff_per_kwh' => 50, 'inverter_loss_w' => 0]);
     $builder = app(SummaryBuilder::class);
     $hour = $builder->periodStart('hour', time() - 3 * 86400);
     $rows = [];
@@ -71,4 +71,37 @@ it('values each day at the price in force that day', function () {
     $month = date('Y-m-d', $day1 + 5 * 3600);
     $json = $this->withToken($token)->getJson("/api/v1/devices/fronus-inverter/stats?range=total")->assertOk()->json();
     expect($json['totals']['savings'])->toEqual(1000.0);   // 10 kWh x 40 + 10 kWh x 60
+});
+
+it('alerts on a grid cut only when the battery is low', function () {
+    $token = deviceToken();
+    $bits = substr_replace(str_repeat('0', 32), '1', 5, 1);   // line_fail
+    $this->withToken($token)->postJson('/api/v1/readings', [...batch([reading(time() - 20, ['soc' => 60])]), 'warnings_raw' => $bits]);
+    expect(Alert::whereNull('ended_at')->pluck('severity', 'code')->all())->toBe(['line_fail' => 'info']);
+
+    $this->withToken(appToken())->putJson('/api/v1/devices/fronus-inverter/settings', ['grid_lost_alert_soc' => 40])
+        ->assertJson(['grid_lost_alert_soc' => 40]);
+    $this->withToken($token)->postJson('/api/v1/readings', [...batch([reading(time() - 10, ['soc' => 38])]), 'warnings_raw' => $bits]);
+    expect(Alert::whereNull('ended_at')->where('code', 'grid_lost_low_battery')->value('severity'))->toBe('warning');
+
+    $this->withToken($token)->postJson('/api/v1/readings', [...batch([reading(time() - 5, ['soc' => 38])]), 'warnings_raw' => str_repeat('0', 32)]);
+    expect(Alert::whereNull('ended_at')->count())->toBe(0);
+});
+
+it('adds the inverter own use to grid import while the grid is connected', function () {
+    expect(GridEstimate::watts('L', 300, 52.0, 0, 0, 230, true, 100))->toBe(400.0)     // load + own use
+        ->and(GridEstimate::watts('B', 300, 52.0, 0, 0, 230, true, 100))->toBe(100.0)   // battery mode, grid still feeds the inverter
+        ->and(GridEstimate::watts('B', 300, 52.0, 0, 0, 0, true, 100))->toBe(0.0)       // grid absent
+        ->and(GridEstimate::watts('B', 300, 52.0, 0, 0, 230, false, 100))->toBe(0.0);   // relay cut the grid
+
+    $device = Device::create(['name' => 'fronus-inverter', 'inverter_loss_w' => 120]);
+    $builder = app(SummaryBuilder::class);
+    $hour = $builder->periodStart('hour', time() - 3 * 86400);
+    $rows = [];
+    for ($ts = $hour; $ts < $hour + 3600; $ts += 10) {
+        $rows[] = ['device_id' => $device->id, ...reading($ts, ['mode' => 'B', 'grid_v' => 231.0])];
+    }
+    Reading::insert($rows);
+    $s = $builder->build($device, 'hour', $hour, $hour + 3600);
+    expect($s->grid_wh)->toBe(120.0);
 });

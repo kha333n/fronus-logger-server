@@ -11,9 +11,13 @@ class AlertTracker
 {
     public const OFFLINE_AFTER = 120;   // seconds without data
 
-    public function syncWarnings(Device $device, ?string $bits, int $now): void
+    public function syncWarnings(Device $device, ?string $bits, int $now, ?float $soc = null): void
     {
         $active = Warnings::active($bits);
+        $threshold = $device->grid_lost_alert_soc;
+        if (isset($active['line_fail']) && $threshold !== null && $soc !== null && $soc <= $threshold) {
+            $active[Warnings::GRID_LOST_LOW[0]] = Warnings::GRID_LOST_LOW[1];
+        }
         $open = $device->alerts()->whereNull('ended_at')->where('code', '!=', Warnings::OFFLINE[0])->get()->keyBy('code');
 
         foreach ($active as $code => $severity) {

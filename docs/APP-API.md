@@ -107,6 +107,8 @@ month and year charts.
 | `output_priority` | 0 utility first, 1 solar first, 2 SBU | Inverter |
 | `charger_priority` | 0 utility, 1 solar, 2 solar + utility, 3 solar only | Inverter |
 | `tariff_per_kwh`, `currency` | price per kWh | Server only (savings); each change is kept in `tariff_history` |
+| `grid_lost_alert_soc` | 5–95, or null | Server only: alert when the grid is lost and the battery is at or below this % (default 30). A grid cut alone is only an `info` entry |
+| `inverter_loss_w` | 0–500 W | Server only: the inverter's own draw from the grid while it is connected (default 100), added to the grid estimate |
 | `tariff_from` | `YYYY-MM-DD` (optional) | Date the new price starts; default now. Use it to enter past prices |
 
 Logger settings reach the logger with its next upload (about 10 s); `pending`

@@ -50,7 +50,7 @@ class SummaryBuilder
         $next = $device->readings()->where('ts', '>=', $end)->min('ts');
         $limit = min($end, time());
 
-        $acc = new SummaryAccumulator;
+        $acc = new SummaryAccumulator($device->lossW());
         $last = $readings->count() - 1;
         $prevGap = null;
         foreach ($readings as $i => $r) {

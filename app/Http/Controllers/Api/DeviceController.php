@@ -55,7 +55,7 @@ class DeviceController extends Controller
             ->where('ts', '>=', $from)->where('ts', '<=', $to)
             ->orderBy('ts')->limit($limit + 1)->get();
         $more = $rows->count() > $limit;
-        $rows = $rows->take($limit)->values();
+        $rows = $rows->take($limit)->values()->each(fn ($r) => $r->setRelation('device', $device));
 
         return response()->json([
             'from' => $from,
@@ -92,6 +92,7 @@ class DeviceController extends Controller
 
     private function deviceJson(Device $d): array
     {
+        $d->latestReading?->setRelation('device', $d);
         $latestTs = $d->latestReading?->ts;
 
         return [
@@ -109,6 +110,7 @@ class DeviceController extends Controller
             'local' => $d->network,
             'active_alerts' => $d->alerts()->whereNull('ended_at')->orderByDesc('started_at')->get(),
             'settings_pending' => $d->applied_rev < $d->settings_rev,
+            'inverter_loss_w' => $d->lossW(),
         ];
     }
 }

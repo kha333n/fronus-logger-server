@@ -31,7 +31,12 @@ class Reading extends Model
     /** Estimated grid import in watts (see GridEstimate). */
     public function getGridWAttribute(): float
     {
-        return \App\Support\GridEstimate::watts($this->mode, $this->load_w, $this->batt_v, $this->batt_chg_a, $this->pv_w);
+        $loss = $this->relationLoaded('device') ? $this->device->lossW() : 0;
+
+        return \App\Support\GridEstimate::watts(
+            $this->mode, $this->load_w, $this->batt_v, $this->batt_chg_a, $this->pv_w,
+            $this->grid_v, (bool) $this->grid_connected, $loss,
+        );
     }
 
     protected function casts(): array
