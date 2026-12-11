@@ -10,7 +10,7 @@ namespace App\Support;
 class Warnings
 {
     public const BITS = [
-        0 => ['power_loss', 'info', 'Power loss (often set at night with no solar)'],
+        0 => ['power_loss', 'info', 'Power-loss flag'],   // informational: this unit sets it at night with no solar
         1 => ['inverter_fault', 'fault', 'Inverter fault'],
         2 => ['bus_over', 'fault', 'DC bus voltage too high'],
         3 => ['bus_under', 'fault', 'DC bus voltage too low'],
