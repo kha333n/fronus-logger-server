@@ -20,6 +20,12 @@ return [
     */
     'max_gap_seconds' => (int) env('FRONUS_MAX_GAP_SECONDS', 120),
 
+    // On grid (line mode) this inverter reports 0 W for any house load under ~150 W: 43% of
+    // line-mode readings are exactly 0 and none is below 94 W, while on battery 20-140 W is
+    // common. Those zeros are counted as this load instead (on battery, loads under 150 W
+    // average 95 W), and reported separately as estimated.
+    'unmeasured_load_w' => (int) env('FRONUS_UNMEASURED_LOAD_W', 100),
+
     /*
     | Upper limit on readings accepted in one POST. The ESP32 sends up to 20.
     */

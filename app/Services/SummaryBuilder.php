@@ -40,7 +40,7 @@ class SummaryBuilder
         $readings = $device->readings()
             ->where('ts', '>=', $start)->where('ts', '<', $end)
             ->orderBy('ts')
-            ->get(['ts', 'pv_w', 'load_w', 'batt_v', 'batt_chg_a', 'batt_dis_a', 'soc', 'grid_v', 'temp_c', 'mode', 'grid_connected']);
+            ->get(['ts', 'pv_w', 'load_w', 'batt_v', 'batt_chg_a', 'batt_dis_a', 'soc', 'grid_v', 'out_v', 'temp_c', 'mode', 'grid_connected']);
 
         if ($readings->isEmpty()) {
             return null;
@@ -50,7 +50,8 @@ class SummaryBuilder
         $next = $device->readings()->where('ts', '>=', $end)->min('ts');
         $limit = min($end, time());
 
-        $acc = new SummaryAccumulator($device->lossW());
+        $acc = new SummaryAccumulator($device->lossW(), config('fronus.unmeasured_load_w'));
+        $lastFull = null;
         $last = $readings->count() - 1;
         $prevGap = null;
         foreach ($readings as $i => $r) {
@@ -60,7 +61,15 @@ class SummaryBuilder
             // it counts for the usual sampling interval (the previous gap) instead.
             $dt = ($gap !== null && $gap <= $maxGap) ? $gap : min($prevGap ?? $maxGap, $maxGap);
             $dt = max(0, min($dt, $limit - $r->ts));
-            $acc->add($r, $dt);
+            // A failed inverter read (no load, battery or solar values) stands for the
+            // reading before it rather than for 0 W.
+            $failed = $r->load_w === null && $r->batt_v === null && $r->pv_w === null;
+            if ($failed && $lastFull !== null && $r->ts - $lastFull->ts <= $maxGap) {
+                $acc->add($lastFull, $dt);
+            } else {
+                $acc->add($r, $dt);
+                $lastFull = $failed ? $lastFull : $r;
+            }
             if ($gap !== null && $gap <= $maxGap) {
                 $prevGap = $gap;
             }

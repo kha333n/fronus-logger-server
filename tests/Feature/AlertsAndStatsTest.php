@@ -126,3 +126,99 @@ it('adds the inverter own use to grid import while the grid is connected', funct
     $s = $builder->build($device, 'hour', $hour, $hour + 3600);
     expect($s->grid_wh)->toBe(120.0);
 });
+
+it('warns once per outage while the battery level wobbles or is missing', function () {
+    $this->withoutDefer();
+    $push = Mockery::mock(App\Services\Push::class);
+    $push->shouldReceive('enabled')->andReturn(true);
+    $sent = [];
+    $push->shouldReceive('alertOpened')->andReturnUsing(function ($alert) use (&$sent) { $sent[] = $alert->code; });
+    app()->instance(App\Services\Push::class, $push);
+    $tracker = app(AlertTracker::class);
+    $device = Device::create(['name' => 'fronus-inverter', 'grid_lost_alert_soc' => 20]);
+    $lineFail = substr_replace(str_repeat('0', 36), '1', 5, 1);
+    $t = 1_800_000_000;
+
+    $tracker->syncWarnings($device, $lineFail, $t, 25);          // grid lost, battery fine
+    $tracker->syncWarnings($device, $lineFail, $t += 60, 20);    // at the threshold: warn
+    $tracker->syncWarnings($device, $lineFail, $t += 10, null);  // a reading without a battery level
+    $tracker->syncWarnings($device, $lineFail, $t += 10, 21);    // wobbles just above: still low
+    $tracker->syncWarnings($device, $lineFail, $t += 10, 19);
+    expect($device->alerts()->where('code', 'grid_lost_low_battery')->count())->toBe(1)
+        ->and($device->alerts()->where('code', 'grid_lost_low_battery')->whereNull('ended_at')->exists())->toBeTrue();
+
+    $tracker->syncWarnings($device, $lineFail, $t += 600, 26);   // solar lifted it well above: clears
+    $tracker->syncWarnings($device, $lineFail, $t += 3600, 20);  // low again, same outage: no second push
+    expect($device->alerts()->where('code', 'grid_lost_low_battery')->count())->toBe(2);
+
+    $tracker->syncWarnings($device, str_repeat('0', 36), $t += 60, 20);   // grid back
+    expect($device->alerts()->whereNull('ended_at')->count())->toBe(0);
+    expect(array_count_values($sent)['grid_lost_low_battery'])->toBe(1);   // one battery warning for the whole outage
+});
+
+it('continues an alert that flickers off for a moment', function () {
+    $tracker = app(AlertTracker::class);
+    $device = Device::create(['name' => 'fronus-inverter']);
+    $lineFail = substr_replace(str_repeat('0', 36), '1', 5, 1);
+    $t = 1_800_000_000;
+    $tracker->syncWarnings($device, $lineFail, $t, 50);
+    $tracker->syncWarnings($device, str_repeat('0', 36), $t += 10, 50);
+    $tracker->syncWarnings($device, $lineFail, $t += 10, 50);    // back 10 s later: the same outage
+    expect($device->alerts()->count())->toBe(1)->and($device->alerts()->first()->ended_at)->toBeNull();
+
+    $tracker->syncWarnings($device, str_repeat('0', 36), $t += 10, 50);
+    $tracker->syncWarnings($device, $lineFail, $t += 1800, 50);  // half an hour later: a new outage
+    expect($device->alerts()->count())->toBe(2);
+});
+
+it('does not list the night-time no-solar flag', function () {
+    $token = deviceToken();
+    $this->withToken($token)->postJson('/api/v1/readings', [...batch([reading(time() - 20)]), 'warnings_raw' => '1'.str_repeat('0', 35)]);
+    expect(Alert::count())->toBe(0);
+    Alert::create(['device_id' => Device::first()->id, 'code' => 'power_loss', 'severity' => 'info', 'started_at' => time() - 100]);
+    $this->withToken(appToken())->getJson('/api/v1/devices/fronus-inverter/alerts')->assertJsonCount(0, 'alerts');
+});
+
+it('counts grid-mode zero load as the small load the inverter cannot measure', function () {
+    $device = Device::create(['name' => 'fronus-inverter', 'inverter_loss_w' => 0]);
+    $builder = app(SummaryBuilder::class);
+    $hour = $builder->periodStart('hour', time() - 3 * 86400);
+    $rows = [];
+    for ($ts = $hour; $ts < $hour + 3600; $ts += 10) {
+        $failed = $ts === $hour + 600;   // one failed inverter read: no values at all
+        $rows[] = ['device_id' => $device->id, ...reading($ts, [
+            'mode' => 'L', 'load_w' => $ts < $hour + 1800 ? 0 : 300, 'out_v' => 230, 'grid_v' => 230,
+            'batt_chg_a' => 0, 'pv_w' => 0,
+            ...($failed ? ['load_w' => null, 'batt_v' => null, 'pv_w' => null, 'soc' => null] : []),
+        ])];
+    }
+    Reading::insert($rows);
+    $builder->rebuild($device, $hour, $hour + 3599);
+    $s = \App\Models\Summary::where('period', 'hour')->first();
+
+    // half an hour at the 100 W estimate + half an hour at 300 W
+    expect($s->load_wh)->toEqualWithDelta(200, 0.5)
+        ->and($s->load_estimated_wh)->toEqualWithDelta(50, 0.5)
+        ->and($s->house_grid_wh)->toEqualWithDelta(200, 0.5)
+        ->and($s->grid_present_seconds)->toBe(3600);
+});
+
+it('values own use with the current setting and counts only sun-charged battery as saved', function () {
+    $device = Device::create(['name' => 'fronus-inverter', 'inverter_loss_w' => 10, 'tariff_per_kwh' => 50]);
+    $device->tariffs()->create(['rate_per_kwh' => 50, 'currency' => 'PKR', 'effective_from' => 0]);
+    $day = app(SummaryBuilder::class)->periodStart('day', time() - 5 * 86400);
+    \App\Models\Summary::create(['device_id' => $device->id, 'period' => 'day', 'period_start' => $day,
+        'samples' => 1, 'covered_seconds' => 86400, 'load_wh' => 4000, 'house_sun_wh' => 1000, 'house_batt_wh' => 2000,
+        'house_grid_wh' => 1000, 'sun_batt_wh' => 3000, 'grid_batt_wh' => 1000, 'own_use_wh' => 3360, 'grid_wh' => 5360,
+        'grid_present_seconds' => 86400]);
+    $get = fn () => $this->withToken(appToken())->getJson('/api/v1/devices/fronus-inverter/stats?range=month&date='.date('Y-m-d', $day + 5 * 3600))->json('totals');
+
+    $t = $get();
+    expect($t['own_use_kwh'])->toEqual(0.24)                  // 24 h x 10 W, not the 140 W stored
+        ->and($t['grid_kwh'])->toEqual(2.24)                  // house 1 + battery 1 + own use 0.24
+        ->and($t['battery_solar_share'])->toEqual(0.75)
+        ->and($t['saved'])->toEqual(125.0);                   // (1 sun + 2 battery x 0.75) kWh x 50
+
+    $device->update(['inverter_loss_w' => 50]);
+    expect($get()['own_use_kwh'])->toEqual(1.2);              // the setting applies to the past too
+});

@@ -10,7 +10,7 @@ namespace App\Support;
 class Warnings
 {
     public const BITS = [
-        0 => ['power_loss', 'info', 'Power-loss flag'],   // informational: this unit sets it at night with no solar
+        0 => ['power_loss', 'info', 'No solar input'],   // set whenever panel voltage is below ~50 V: every night; not tracked (IGNORED)
         1 => ['inverter_fault', 'fault', 'Inverter fault'],
         2 => ['bus_over', 'fault', 'DC bus voltage too high'],
         3 => ['bus_under', 'fault', 'DC bus voltage too low'],
@@ -45,6 +45,9 @@ class Warnings
         35 => ['battery_equalization', 'info', 'Battery equalisation'],
     ];
 
+    /** Bits that are not alerts on this inverter: power_loss is just "no panel voltage", i.e. every night. */
+    public const IGNORED = ['power_loss'];
+
     public const OFFLINE = ['logger_offline', 'warning', 'Logger offline (no data for 2 minutes)'];
 
     /** Grid lost while the battery is at or below the user's threshold (devices.grid_lost_alert_soc). */
@@ -55,7 +58,7 @@ class Warnings
     {
         $active = [];
         foreach (str_split((string) $bits) as $i => $bit) {
-            if ($bit === '1' && isset(self::BITS[$i])) {
+            if ($bit === '1' && isset(self::BITS[$i]) && ! in_array(self::BITS[$i][0], self::IGNORED, true)) {
                 [$code, $severity] = self::BITS[$i];
                 $active[$code] = $severity;
             }

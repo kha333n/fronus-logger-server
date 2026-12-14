@@ -123,7 +123,7 @@ class DeviceController extends Controller
             // Logger's address on its home network. The app can talk to it directly
             // (ESPHome web API: /events for live values, digest auth) when on the same Wi-Fi.
             'local' => $d->network,
-            'active_alerts' => $d->alerts()->whereNull('ended_at')->orderByDesc('started_at')->get(),
+            'active_alerts' => $d->alerts()->shown()->whereNull('ended_at')->orderByDesc('started_at')->get(),
             'settings_pending' => $d->applied_rev < $d->settings_rev,
             'inverter_loss_w' => $d->lossW(),
         ];

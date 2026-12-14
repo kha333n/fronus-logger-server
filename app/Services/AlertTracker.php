@@ -11,6 +11,12 @@ class AlertTracker
 {
     public const OFFLINE_AFTER = 120;   // seconds without data
 
+    /** An alert that comes back within this many seconds continues the one that just ended. */
+    public const RESUME_WITHIN = 120;
+
+    /** Grid lost with low battery clears once the battery is this many points above the threshold. */
+    public const LOW_BATTERY_CLEAR = 5;
+
     public function __construct(private Push $push) {}
 
     /** Notify the phone after the response is sent, so the logger's upload is not held up. */
@@ -24,22 +30,56 @@ class AlertTracker
     public function syncWarnings(Device $device, ?string $bits, int $now, ?float $soc = null): void
     {
         $active = Warnings::active($bits);
-        $threshold = $device->grid_lost_alert_soc;
-        if (isset($active['line_fail']) && $threshold !== null && $soc !== null && $soc <= $threshold) {
-            $active[Warnings::GRID_LOST_LOW[0]] = Warnings::GRID_LOST_LOW[1];
-        }
         $open = $device->alerts()->whereNull('ended_at')->where('code', '!=', Warnings::OFFLINE[0])->get()->keyBy('code');
 
-        foreach ($active as $code => $severity) {
-            if (! $open->has($code)) {
-                $this->opened($device->alerts()->create(['code' => $code, 'severity' => $severity, 'started_at' => $now]));
+        // Grid lost with low battery: opens at or below the threshold and stays open until the grid
+        // is back or the battery is LOW_BATTERY_CLEAR points above it, so a battery level wobbling
+        // around the threshold, or a reading without one, does not close and reopen it.
+        [$low, $lowSeverity] = Warnings::GRID_LOST_LOW;
+        $threshold = $device->grid_lost_alert_soc;
+        if (isset($active['line_fail']) && $threshold !== null) {
+            $isOpen = $open->has($low);
+            $stays = $soc === null ? $isOpen : ($soc <= $threshold || ($isOpen && $soc < $threshold + self::LOW_BATTERY_CLEAR));
+            if ($stays) {
+                $active[$low] = $lowSeverity;
             }
+        }
+
+        foreach ($active as $code => $severity) {
+            if ($open->has($code)) {
+                continue;
+            }
+            if ($this->resume($device, $code, $now)) {
+                continue;   // it only flickered off: the same alert goes on, no new notification
+            }
+            $alert = $device->alerts()->create(['code' => $code, 'severity' => $severity, 'started_at' => $now]);
+            $outage = $open->get('line_fail') ?? $device->alerts()->where('code', 'line_fail')->whereNull('ended_at')->first();
+            if ($code === $low && $outage && $this->alreadyWarned($device, $alert, $outage->started_at)) {
+                continue;   // one battery warning per grid outage
+            }
+            $this->opened($alert);
         }
         foreach ($open as $code => $alert) {
             if (! isset($active[$code])) {
                 $alert->update(['ended_at' => $now]);
             }
         }
+    }
+
+    /** Reopen the same alert if it ended moments ago (the condition flickered). */
+    private function resume(Device $device, string $code, int $now): bool
+    {
+        $recent = $device->alerts()->where('code', $code)->whereNotNull('ended_at')
+            ->where('ended_at', '>=', $now - self::RESUME_WITHIN)->orderByDesc('ended_at')->first();
+        $recent?->update(['ended_at' => null]);
+
+        return $recent !== null;
+    }
+
+    private function alreadyWarned(Device $device, Alert $alert, int $outageStart): bool
+    {
+        return $device->alerts()->where('code', $alert->code)->where('id', '!=', $alert->id)
+            ->where('started_at', '>=', $outageStart)->exists();
     }
 
     public function seen(Device $device, int $now): void
@@ -54,6 +94,14 @@ class AlertTracker
             $last = $device->last_seen_at->getTimestamp();
             $isOpen = $device->alerts()->where('code', Warnings::OFFLINE[0])->whereNull('ended_at')->exists();
             if ($now - $last > self::OFFLINE_AFTER && ! $isOpen) {
+                // a short drop right after the last one continues it (no second notification)
+                $recent = $device->alerts()->where('code', Warnings::OFFLINE[0])->whereNotNull('ended_at')
+                    ->where('ended_at', '>=', $last - self::RESUME_WITHIN)->orderByDesc('ended_at')->first();
+                if ($recent) {
+                    $recent->update(['ended_at' => null]);
+
+                    continue;
+                }
                 $this->opened($device->alerts()->create(['code' => Warnings::OFFLINE[0], 'severity' => Warnings::OFFLINE[1], 'started_at' => $last]));
             }
         }

@@ -69,7 +69,8 @@ class ReadingIngester
 
             $this->alerts->seen($device, time());
             $latest = $rows === [] ? null : array_reduce($rows, fn ($a, $r) => $a === null || $r['ts'] > $a['ts'] ? $r : $a);
-            $this->alerts->syncWarnings($device, $device->warnings_raw, time(), $latest['soc'] ?? $device->latestReading?->soc);
+            // a reading without a battery level (a failed inverter read) leaves the battery alert as it is
+            $this->alerts->syncWarnings($device, $device->warnings_raw, time(), $latest['soc'] ?? null);
 
             return $inserted;
         });

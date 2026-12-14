@@ -16,7 +16,7 @@ class AlertController extends Controller
             'active' => ['nullable', 'boolean'],
             'limit' => ['nullable', 'integer', 'between:1,500'],
         ]);
-        $query = $device->alerts()->orderByDesc('started_at')->limit($data['limit'] ?? 50);
+        $query = $device->alerts()->shown()->orderByDesc('started_at')->limit($data['limit'] ?? 50);
         if ($request->boolean('active')) {
             $query->whereNull('ended_at');
         }

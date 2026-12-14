@@ -8,7 +8,10 @@ use App\Support\GridEstimate;
 /** Running totals for one summary period. */
 class SummaryAccumulator
 {
-    public function __construct(private int $lossW = 0) {}
+    /** @param int $unmeasuredLoadW counted for a line-mode reading of 0 W (see config fronus.unmeasured_load_w) */
+    public function __construct(private int $lossW = 0, private int $unmeasuredLoadW = 0) {}
+
+    private int $gridPresentSeconds = 0;
 
     private int $samples = 0;
 
@@ -18,7 +21,7 @@ class SummaryAccumulator
     private array $energyWh = [
         'pv_wh' => 0.0, 'load_wh' => 0.0, 'grid_wh' => 0.0, 'batt_charge_wh' => 0.0, 'batt_discharge_wh' => 0.0,
         'house_sun_wh' => 0.0, 'house_batt_wh' => 0.0, 'house_grid_wh' => 0.0,
-        'sun_batt_wh' => 0.0, 'grid_batt_wh' => 0.0, 'own_use_wh' => 0.0,
+        'sun_batt_wh' => 0.0, 'grid_batt_wh' => 0.0, 'own_use_wh' => 0.0, 'load_estimated_wh' => 0.0,
     ];
 
     /** @var array<string, array{sum: float, seconds: int}> time-weighted averages */
@@ -44,9 +47,19 @@ class SummaryAccumulator
         $this->covered += $dt;
         $hours = $dt / 3600;
 
+        // On grid the inverter reads small loads as 0 W with its output live: count the estimate.
+        $load = $r->load_w;
+        if ($r->mode === 'L' && $load !== null && $load <= 0 && ($r->out_v ?? 0) > 100 && $this->unmeasuredLoadW > 0) {
+            $load = (float) $this->unmeasuredLoadW;
+            $this->energyWh['load_estimated_wh'] += $load * $hours;
+        }
+        if (($r->grid_v ?? 0) > 100) {
+            $this->gridPresentSeconds += $dt;
+        }
+
         $this->energyWh['pv_wh'] += ($r->pv_w ?? 0) * $hours;
-        $this->energyWh['load_wh'] += ($r->load_w ?? 0) * $hours;
-        $flows = GridEstimate::flows($r->mode, $r->load_w, $r->batt_v, $r->batt_chg_a, $r->batt_dis_a, $r->pv_w, $r->grid_v, $this->lossW);
+        $this->energyWh['load_wh'] += ($load ?? 0) * $hours;
+        $flows = GridEstimate::flows($r->mode, $load, $r->batt_v, $r->batt_chg_a, $r->batt_dis_a, $r->pv_w, $r->grid_v, $this->lossW);
         foreach ($flows as $key => $watts) {
             $this->energyWh[$key.'_wh'] += $watts * $hours;
         }
@@ -58,9 +71,10 @@ class SummaryAccumulator
             $this->energyWh['batt_discharge_wh'] += $r->batt_v * ($r->batt_dis_a ?? 0) * $hours;
         }
 
-        foreach (['pv_w', 'load_w', 'soc', 'grid_v', 'batt_v'] as $key) {
+        foreach (['pv_w', 'soc', 'grid_v', 'batt_v'] as $key) {
             $this->average($key, $r->{$key}, $dt);
         }
+        $this->average('load_w', $load, $dt);
         foreach (['pv_w', 'load_w', 'soc', 'batt_v', 'grid_v', 'temp_c'] as $key) {
             $this->range($key, $r->{$key});
         }
@@ -103,6 +117,7 @@ class SummaryAccumulator
             'battery_mode_seconds' => $this->batterySeconds,
             'line_mode_seconds' => $this->lineSeconds,
             'grid_relay_off_seconds' => $this->relayOffSeconds,
+            'grid_present_seconds' => $this->gridPresentSeconds,
         ];
     }
 
