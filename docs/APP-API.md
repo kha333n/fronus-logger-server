@@ -106,16 +106,22 @@ Every reading is split into where its energy came from and went:
 
 Line mode: the grid runs the house; solar charges the battery first and the grid
 the rest. Other modes: solar runs the house first, the battery covers the rest.
-`grid_kwh` = house_grid + grid_batt + own_use.
+`grid_kwh` = house_grid + grid_batt + own_use. `own_use` is always valued with the
+current `inverter_loss_w` (time with grid present × the setting), for old periods too.
+On grid the inverter reports 0 W for loads under ~150 W; those readings count as
+`fronus.unmeasured_load_w` (100 W), reported as `load_estimated_kwh` (part of `load_kwh`).
 
-- `self_powered_pct` = (house_sun + house_batt) / load
-- `saved` = (house_sun + house_batt) kWh × the price in force each day: energy not bought
+- `battery_solar_share` = sun_batt / (sun_batt + grid_batt) over the range
+- `self_powered_pct` = (house_sun + house_batt × battery_solar_share) / load
+- `saved` = (house_sun + house_batt × battery_solar_share) kWh × the price in force each day: energy not bought
 - `wasted` = `grid_kwh` × the price in force each day: everything bought
 - `savings` = `saved` (old name)
 
 Both are `null` until a price is set. Month, year and total bars carry their own
 split, `saved`, `wasted` and `self_powered_pct`; day points carry
-`house_sun_w`, `house_batt_w`, `house_grid_w`.
+`house_sun_w`, `house_batt_w`, `house_grid_w`, `grid_on` (0–1: share of the five minutes
+with grid voltage at the inverter; `null` before it was recorded) and `load_est_w`
+(the estimated part of the house load).
 
 ## Settings
 

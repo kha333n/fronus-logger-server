@@ -55,7 +55,7 @@ it('gives day curves and totals with savings', function () {
         ->and($json['totals']['house_grid_kwh'])->toBe(0.15)
         ->and($json['totals']['house_sun_kwh'] + $json['totals']['house_batt_kwh'])->toEqualWithDelta(0.15, 0.001)
         ->and($json['totals']['self_powered_pct'])->toEqual(50)
-        ->and($json['series'][0])->toHaveKeys(['house_sun_w', 'house_batt_w', 'house_grid_w'])
+        ->and($json['series'][0])->toHaveKeys(['house_sun_w', 'house_batt_w', 'house_grid_w', 'grid_on', 'load_est_w'])
         ->and($json['series'][0]['house_grid_w'])->toEqual(300.0);   // first 5 minutes in line mode
 });
 

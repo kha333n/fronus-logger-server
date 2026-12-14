@@ -50,6 +50,10 @@ class StatsController extends Controller
                     'grid_w' => $s->grid_w_avg, 'soc' => $s->soc_avg, 'batt_v' => $s->batt_v_avg,
                     'house_sun_w' => $this->avgW($s, 'house_sun_wh'), 'house_batt_w' => $this->avgW($s, 'house_batt_wh'),
                     'house_grid_w' => $this->avgW($s, 'house_grid_wh'),
+                    // share of the 5 minutes with grid voltage at the inverter (null: not recorded)
+                    'grid_on' => $s->grid_present_seconds === null || $s->covered_seconds <= 0
+                        ? null : round(min(1, $s->grid_present_seconds / $s->covered_seconds), 2),
+                    'load_est_w' => $this->avgW($s, 'load_estimated_wh'),   // part of the house load that is estimated
                 ])->values(),
             'month' => $days->map(fn ($s) => ['t' => $s->period_start, ...$this->bar($energy, collect([$s]))])->values(),
             'year' => $this->bucket($days, 'Y-m', $tz, $energy),
