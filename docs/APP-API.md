@@ -27,6 +27,7 @@ Wrong credentials give 422; more than 5 attempts a minute give 429.
 | `online` | Logger sent data in the last minute |
 | `active_alerts` | Alerts still active |
 | `settings_pending` | A settings change has not reached the logger yet |
+| `relay_cuts_grid` | Whether the logger's relay really switches the grid. `false` while it is not wired in (the last day has readings with the relay open and grid voltage present): then no grid voltage is a real outage. While `true` and the relay is open, the inverter's line-fail is the relay's doing and opens no alert. |
 | `local` | `{ip, ssid, bssid, port, username, password}` of the logger on its home Wi-Fi |
 | `today_totals` | Today's totals, same keys as the stats `totals` (split, `saved`, `wasted`) |
 | `inverter` | The inverter's settings as it reports them, in words (see Settings) |
