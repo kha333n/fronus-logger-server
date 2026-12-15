@@ -7,11 +7,13 @@ namespace App\Support;
  * their translation between the API (words: "solar_only", "on") and the
  * logger (the inverter's codes).
  *
- * Only the two priorities can be changed from the app (the owner's choice);
- * everything else is set on the inverter itself and only shown. The battery
- * switch points are not shown at all: with a LiFePO4 battery the inverter uses
- * percentages for them, which it does not report, so the volts it does report
- * are not in use.
+ * The app may change what was tested on the inverter (15 Dec 2026, see the
+ * firmware repo's docs/INVERTER-SETTINGS.md): the priorities, input range,
+ * grid charging current and the on/off options. Max charging current is
+ * refused by the inverter with its BMS battery type, so it is only shown. The
+ * battery switch points are not shown at all: with a LiFePO4 battery the
+ * inverter uses percentages for them, which it does not report, so the volts
+ * it does report are not in use.
  *
  * The codes for the two priorities differ between inverter firmwares, so they
  * live in config/fronus.php (inverter_codes) and can be corrected without code.
@@ -29,13 +31,17 @@ class InverterSettings
         'over_temp_restart' => ['Restart after overheating', 'Tries again by itself after cooling down.'],
         'overload_bypass' => ['Overload bypass', 'Moves the load to the grid when the inverter is overloaded.'],
         'fault_record' => ['Record fault codes', 'Keeps a history of faults in the inverter.'],
+        'led_light' => ['RGB light', 'The coloured light on the inverter that shows its mode.'],
     ];
+
+    /** On/off options the app may not change: power saving has no LCD program on this model. */
+    public const FLAGS_READ_ONLY = ['power_saving'];
 
     /** Battery type codes as the inverter's LCD names them (program 05). Read-only in the app. */
     public const BATTERY_TYPES = [0 => 'AGM', 1 => 'Flooded', 2 => 'User defined', 6 => 'LiFePO4 (LIL)'];
 
-    /** Settings the app may change. The logger refuses all others too. */
-    public const EDITABLE = ['output_priority', 'charger_priority'];
+    /** Settings the app may change besides the on/off options. The logger refuses all others too. */
+    public const EDITABLE = ['output_priority', 'charger_priority', 'input_range', 'max_ac_charge_a'];
 
     /** Reported but not shown: not what the inverter uses with a LiFePO4 battery (it uses %). */
     public const HIDDEN = ['back_to_grid_v', 'back_to_battery_v', 'cutoff_v'];
@@ -43,13 +49,13 @@ class InverterSettings
     /** Keys the app may change. */
     public static function keys(): array
     {
-        return self::EDITABLE;
+        return [...self::EDITABLE, ...array_diff(array_keys(self::FLAGS), self::FLAGS_READ_ONLY)];
     }
 
-    /** How to draw the settings the app may change (see describe()). */
+    /** How to draw the settings the app may change (see describe()), in describe() order. */
     public static function options(): array
     {
-        return array_intersect_key(self::describe(), array_flip(self::EDITABLE));
+        return array_intersect_key(self::describe(), array_flip(self::keys()));
     }
 
     /** Labels, units and value names for every setting the app shows, editable or not. */
@@ -85,7 +91,7 @@ class InverterSettings
             'max_charge_a' => [
                 'label' => 'Max charging current', 'group' => 'Charging', 'type' => 'number', 'unit' => 'A',
                 'values' => range(10, 120, 10),
-                'help' => 'Total from solar and grid together.',
+                'help' => 'Total from solar and grid together. Set on the inverter: with the battery\'s BMS it refuses changes from here.',
             ],
             'max_ac_charge_a' => [
                 'label' => 'Max grid charging current', 'group' => 'Charging', 'type' => 'number', 'unit' => 'A',

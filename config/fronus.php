@@ -38,10 +38,12 @@ return [
     */
     'inverter_codes' => [
         'output_priority' => ['sbu' => 2, 'solar_first' => 1, 'utility_first' => 0],
+        // Checked on the ECO 6200's LCD (15 Dec 2026): 1 = SNU, 2 = OSO, 3 = CSO,
+        // which is not the order in Voltronic's protocol document.
         'charger_priority' => [
             'solar_only' => (int) env('FRONUS_CHARGER_SOLAR_ONLY', 2),
-            'solar_first' => (int) env('FRONUS_CHARGER_SOLAR_FIRST', 1),
-            'solar_and_grid' => (int) env('FRONUS_CHARGER_SOLAR_AND_GRID', 3),
+            'solar_first' => (int) env('FRONUS_CHARGER_SOLAR_FIRST', 3),
+            'solar_and_grid' => (int) env('FRONUS_CHARGER_SOLAR_AND_GRID', 1),
         ],
     ],
 

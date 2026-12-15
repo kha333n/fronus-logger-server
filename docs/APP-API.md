@@ -132,10 +132,12 @@ with grid voltage at the inverter; `null` before it was recorded) and `load_est_
 Inverter settings are words in the API (`"charger_priority": "solar_only"`,
 `"buzzer": "off"`); the server turns them into the inverter's codes for the
 logger (config `fronus.inverter_codes`, checked on this inverter). `options`
-describes the inverter settings the app may change: only `output_priority`
-and `charger_priority` (`label`, `group`, `type`, allowed `values`, display
-`labels`, `help`). Everything else is set on the inverter itself; `display`
-gives labels, units and value names for showing it read-only. The battery
+describes the inverter settings the app may change (`label`, `group`, `type`,
+allowed `values`, display `labels`, `help`): the ones tested on this inverter
+on 15 Dec 2026 (firmware repo, docs/INVERTER-SETTINGS.md). Everything else is
+set on the inverter itself; `display` gives labels, units and value names for
+showing it read-only. Max charging current (`max_charge_a`) is shown only: the
+inverter refuses changes to it with its BMS battery type. The battery
 switch voltages (`back_to_grid_v`, `back_to_battery_v`, `cutoff_v`) are not
 shown: with a LiFePO4 battery the inverter uses percentages for these, which
 it does not report over PI30 (QDOP is refused).
@@ -149,7 +151,10 @@ it does not report over PI30 (QDOP is refused).
 | `grid_solar_margin` | 0–200 % | Auto: grid off, even on a low battery, while solar is this much above the house load (default 20) |
 | `grid_switch_min` | 1–60 min | Auto: minimum time between switches, against clouds (default 10) |
 | `output_priority` | `sbu`, `solar_first`, `utility_first` | Inverter |
-| `charger_priority` | `solar_only`, `solar_first`, `solar_and_grid` | Inverter |
+| `charger_priority` | `solar_only`, `solar_first`, `solar_and_grid` | Inverter (codes on this unit: 2 OSO, 3 CSO, 1 SNU) |
+| `input_range` | `appliance`, `ups` | Inverter |
+| `max_ac_charge_a` | 2, 10, 20, 30, 40, 50, 60 | Inverter: max grid charging current, A |
+| `buzzer`, `backlight`, `source_alarm`, `lcd_return`, `overload_restart`, `over_temp_restart`, `overload_bypass`, `fault_record`, `led_light` | `on`, `off` | Inverter (`power_saving` is shown only) |
 | `tariff_per_kwh`, `currency` | price per kWh | Server only (savings); each change is kept in `tariff_history` |
 | `grid_lost_alert_soc` | 5–95, or null | Server only: the `grid_lost_low_battery` alert ("Grid off, battery low", pushed once per outage) opens when the grid is off, the battery is at or below this %, and solar is below the house load; it clears when the grid is back or the battery is 5 points above. A grid outage alone is only an `info` entry ("Grid off") |
 | `inverter_loss_w` | 0–500 W | Server only: the inverter's own draw from the grid while it is connected (default 100), added to the grid estimate |
@@ -157,8 +162,9 @@ it does not report over PI30 (QDOP is refused).
 
 Logger settings reach the logger with its next upload (about 10 s); `pending`
 turns false once it confirms. The logger sends an inverter command only for a
-value that differs from what the inverter reports, and refuses any inverter
-setting other than the two priorities. Other keys in a PUT are ignored. Changes made on the
+value that differs from what the inverter reports (firmware 0.6.0 or later;
+older firmware applies only the two priorities), and refuses the read-only
+ones. Other keys in a PUT are ignored. Changes made on the
 logger's own page show up here as well.
 
 ## Push notifications
