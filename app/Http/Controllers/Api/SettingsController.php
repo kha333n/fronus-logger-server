@@ -79,9 +79,6 @@ class SettingsController extends Controller
     {
         $touches = fn (string ...$keys) => array_intersect($keys, $changed) !== [];
         $errors = [];
-        if ($touches('grid_on_soc', 'grid_off_soc') && isset($s['grid_on_soc'], $s['grid_off_soc']) && $s['grid_off_soc'] <= $s['grid_on_soc']) {
-            $errors['grid_off_soc'] = 'Grid off % must be above grid on %.';
-        }
         if ($touches('back_to_grid_v', 'back_to_battery_v') && isset($s['back_to_grid_v'], $s['back_to_battery_v'])
             && $s['back_to_battery_v'] != 0 && $s['back_to_battery_v'] <= $s['back_to_grid_v']) {
             $errors['back_to_battery_v'] = 'Back to battery must be above switch to grid.';

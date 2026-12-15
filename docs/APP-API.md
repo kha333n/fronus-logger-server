@@ -29,6 +29,7 @@ Wrong credentials give 422; more than 5 attempts a minute give 429.
 | `settings_pending` | A settings change has not reached the logger yet |
 | `relay_cuts_grid` | Whether the logger's relay really switches the grid. `false` while it is not wired in (the last day has readings with the relay open and grid voltage present): then no grid voltage is a real outage. While `true` and the relay is open, the inverter's line-fail is the relay's doing and opens no alert. |
 | `local` | `{ip, ssid, bssid, port, username, password}` of the logger on its home Wi-Fi |
+| `logger.relay` (in `GET /devices/{name}`) | Why the grid relay is as it is now, in words from the logger, e.g. "battery 51%, above the reserve" or "...; grid on in 7 min" |
 | `today_totals` | Today's totals, same keys as the stats `totals` (split, `saved`, `wasted`) |
 | `inverter` | The inverter's settings as it reports them, in words (see Settings) |
 | `logger` | `{fw, ip, ssid, last_upload_at, rssi, free_heap, uptime_s, queued, thinned}` |
@@ -144,7 +145,9 @@ it does not report over PI30 (QDOP is refused).
 | Key | Values | Goes to |
 |---|---|---|
 | `grid_mode` | `auto`, `on`, `off` | Logger's grid relay (not an inverter setting) |
-| `grid_on_soc` / `grid_off_soc` | 5–95 / 10–100, off must be above on | Logger's grid relay |
+| `grid_on_soc` | 5–95 | Logger's grid relay, battery reserve: in Auto the grid connects only when the battery is at or below this and solar is below the house load |
+| `grid_solar_margin` | 0–200 % | Auto: grid off, even on a low battery, while solar is this much above the house load (default 20) |
+| `grid_switch_min` | 1–60 min | Auto: minimum time between switches, against clouds (default 10) |
 | `output_priority` | `sbu`, `solar_first`, `utility_first` | Inverter |
 | `charger_priority` | `solar_only`, `solar_first`, `solar_and_grid` | Inverter |
 | `tariff_per_kwh`, `currency` | price per kWh | Server only (savings); each change is kept in `tariff_history` |

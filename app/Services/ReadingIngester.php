@@ -114,7 +114,7 @@ class ReadingIngester
                 if (is_string($value) && is_numeric($value)) {
                     $value += 0;
                 }
-                $clean[$key] = is_string($value) ? mb_substr($value, 0, 64) : $value;
+                $clean[$key] = is_string($value) ? mb_substr($value, 0, 128) : $value;
             }
         }
 

@@ -19,8 +19,9 @@ class Device extends Model
     /** Logger settings the app may change (the grid relay), with their rules. */
     public const LOGGER_SETTINGS = [
         'grid_mode' => ['in:auto,on,off'],
-        'grid_on_soc' => ['integer', 'between:5,95'],
-        'grid_off_soc' => ['integer', 'between:10,100'],
+        'grid_on_soc' => ['integer', 'between:5,95'],         // battery reserve: grid only at or below it
+        'grid_solar_margin' => ['integer', 'between:0,200'],  // solar this % above the house: grid off even then
+        'grid_switch_min' => ['integer', 'between:1,60'],     // minutes between automatic switches
     ];
 
     /** Every key the logger applies: the relay settings plus the inverter's (InverterSettings). */
