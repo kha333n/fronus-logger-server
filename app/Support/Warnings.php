@@ -15,7 +15,7 @@ class Warnings
         2 => ['bus_over', 'fault', 'DC bus voltage too high'],
         3 => ['bus_under', 'fault', 'DC bus voltage too low'],
         4 => ['bus_soft_fail', 'fault', 'DC bus soft start failed'],
-        5 => ['line_fail', 'info', 'Grid lost'],   // an alert only with low battery: GRID_LOST_LOW
+        5 => ['line_fail', 'info', 'Grid off'],   // an alert only with low battery: GRID_LOST_LOW
         6 => ['output_short', 'fault', 'Output short circuit'],
         7 => ['inverter_voltage_low', 'fault', 'Inverter output voltage too low'],
         8 => ['inverter_voltage_high', 'fault', 'Inverter output voltage too high'],
@@ -51,7 +51,7 @@ class Warnings
     public const OFFLINE = ['logger_offline', 'warning', 'Logger offline (no data for 2 minutes)'];
 
     /** Grid lost while the battery is at or below the user's threshold (devices.grid_lost_alert_soc). */
-    public const GRID_LOST_LOW = ['grid_lost_low_battery', 'warning', 'Grid lost with low battery'];
+    public const GRID_LOST_LOW = ['grid_lost_low_battery', 'warning', 'Grid off, battery low'];
 
     /** @return array<string, string> code => severity for every set bit */
     public static function active(?string $bits): array

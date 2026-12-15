@@ -148,7 +148,7 @@ it does not report over PI30 (QDOP is refused).
 | `output_priority` | `sbu`, `solar_first`, `utility_first` | Inverter |
 | `charger_priority` | `solar_only`, `solar_first`, `solar_and_grid` | Inverter |
 | `tariff_per_kwh`, `currency` | price per kWh | Server only (savings); each change is kept in `tariff_history` |
-| `grid_lost_alert_soc` | 5–95, or null | Server only: alert when the grid is lost and the battery is at or below this % (default 30). A grid cut alone is only an `info` entry |
+| `grid_lost_alert_soc` | 5–95, or null | Server only: the `grid_lost_low_battery` alert ("Grid off, battery low", pushed once per outage) opens when the grid is off, the battery is at or below this %, and solar is below the house load; it clears when the grid is back or the battery is 5 points above. A grid outage alone is only an `info` entry ("Grid off") |
 | `inverter_loss_w` | 0–500 W | Server only: the inverter's own draw from the grid while it is connected (default 100), added to the grid estimate |
 | `tariff_from` | `YYYY-MM-DD` (optional) | Date the new price starts; default now. Use it to enter past prices |
 
@@ -171,6 +171,6 @@ data `{type: "alert_open", code, severity, started_at}`). Needs
 `GET /devices/{name}/alerts?active=1&limit=50` → `{"alerts": [{code, severity, title, started_at, ended_at, active}]}`
 
 Codes come from the inverter's warning bits (e.g. `battery_low_alarm`,
-`line_fail` = grid lost, `over_load`, `inverter_fault`) plus `logger_offline`
+`line_fail` = grid off, `over_load`, `inverter_fault`) plus `logger_offline`
 when no data arrives for 2 minutes. `severity` is `fault`, `warning` or `info`;
 `info` ones (such as `power_loss` at night) are normal and can be hidden.

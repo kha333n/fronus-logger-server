@@ -24,14 +24,15 @@ class Push
         return $this->credentials() !== null;
     }
 
-    public function alertOpened(Alert $alert): void
+    /** $detail, when given, becomes the body and the alert's title the heading. */
+    public function alertOpened(Alert $alert, ?string $detail = null): void
     {
         if (! in_array($alert->severity, self::NOTIFY, true)) {
             return;
         }
         $this->send(
-            $alert->severity === 'fault' ? 'Inverter fault' : 'Inverter alert',
-            $alert->title,
+            $detail !== null ? $alert->title : ($alert->severity === 'fault' ? 'Inverter fault' : 'Inverter alert'),
+            $detail ?? $alert->title,
             ['type' => 'alert_open', 'code' => $alert->code, 'severity' => $alert->severity, 'started_at' => (string) $alert->started_at],
         );
     }
@@ -53,7 +54,10 @@ class Push
                         'token' => $device->token,
                         'notification' => ['title' => $title, 'body' => $body],
                         'data' => $data,
-                        'android' => ['priority' => 'high', 'notification' => ['channel_id' => 'alerts']],
+                        'android' => ['priority' => 'high', 'notification' => [
+                            'channel_id' => 'alerts', 'notification_priority' => 'PRIORITY_MAX',
+                            'default_sound' => true, 'default_vibrate_timings' => true,
+                        ]],
                     ]],
                 );
                 if ($response->successful()) {

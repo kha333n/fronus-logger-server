@@ -104,7 +104,10 @@ it('alerts on a grid cut only when the battery is low', function () {
 
     $this->withToken(appToken())->putJson('/api/v1/devices/fronus-inverter/settings', ['grid_lost_alert_soc' => 40])
         ->assertJson(['grid_lost_alert_soc' => 40]);
-    $this->withToken($token)->postJson('/api/v1/readings', [...batch([reading(time() - 10, ['soc' => 38])]), 'warnings_raw' => $bits]);
+    $this->withToken($token)->postJson('/api/v1/readings', [...batch([reading(time() - 15, ['soc' => 38, 'pv_w' => 900, 'load_w' => 300])]), 'warnings_raw' => $bits]);
+    expect(Alert::where('code', 'grid_lost_low_battery')->exists())->toBeFalse();   // the sun covers the house
+
+    $this->withToken($token)->postJson('/api/v1/readings', [...batch([reading(time() - 10, ['soc' => 38, 'pv_w' => 50, 'load_w' => 300])]), 'warnings_raw' => $bits]);
     expect(Alert::whereNull('ended_at')->where('code', 'grid_lost_low_battery')->value('severity'))->toBe('warning');
 
     $this->withToken($token)->postJson('/api/v1/readings', [...batch([reading(time() - 5, ['soc' => 38])]), 'warnings_raw' => str_repeat('0', 32)]);
@@ -144,7 +147,7 @@ it('warns once per outage while the battery level wobbles or is missing', functi
     $t = 1_800_000_000;
 
     $tracker->syncWarnings($device, $lineFail, $t, 25);          // grid lost, battery fine
-    $tracker->syncWarnings($device, $lineFail, $t += 60, 20);    // at the threshold: warn
+    $tracker->syncWarnings($device, $lineFail, $t += 60, 20, pvW: 0, loadW: 300);    // at the threshold, no sun: warn
     $tracker->syncWarnings($device, $lineFail, $t += 10, null);  // a reading without a battery level
     $tracker->syncWarnings($device, $lineFail, $t += 10, 21);    // wobbles just above: still low
     $tracker->syncWarnings($device, $lineFail, $t += 10, 19);
@@ -152,7 +155,7 @@ it('warns once per outage while the battery level wobbles or is missing', functi
         ->and($device->alerts()->where('code', 'grid_lost_low_battery')->whereNull('ended_at')->exists())->toBeTrue();
 
     $tracker->syncWarnings($device, $lineFail, $t += 600, 26);   // solar lifted it well above: clears
-    $tracker->syncWarnings($device, $lineFail, $t += 3600, 20);  // low again, same outage: no second push
+    $tracker->syncWarnings($device, $lineFail, $t += 3600, 20, pvW: 0, loadW: 300);  // low again, same outage: no second push
     expect($device->alerts()->where('code', 'grid_lost_low_battery')->count())->toBe(2);
 
     $tracker->syncWarnings($device, str_repeat('0', 36), $t += 60, 20);   // grid back
@@ -252,4 +255,28 @@ it('treats a missing grid as an outage while the relay is not wired in', functio
     expect($device->alerts()->where('code', 'line_fail')->whereNull('ended_at')->exists())->toBeTrue();
 
     $this->withToken(appToken())->getJson('/api/v1/devices/fronus-inverter')->assertJsonPath('relay_cuts_grid', false);
+});
+
+it('only warns about an outage when the battery is low and the sun is not keeping up', function () {
+    $this->withoutDefer();
+    $push = Mockery::mock(Push::class);
+    $push->shouldReceive('enabled')->andReturn(true);
+    $sent = [];
+    $push->shouldReceive('alertOpened')->andReturnUsing(function ($alert, $detail = null) use (&$sent) {
+        $sent[] = [$alert->code, $detail];
+    });
+    app()->instance(Push::class, $push);
+    $tracker = app(AlertTracker::class);
+    $device = Device::create(['name' => 'fronus-inverter', 'grid_lost_alert_soc' => 20]);
+    $lineFail = substr_replace(str_repeat('0', 36), '1', 5, 1);
+    $t = 1_800_000_000;
+
+    $tracker->syncWarnings($device, $lineFail, $t, 60, pvW: 0, loadW: 300);          // battery fine: just a grid outage
+    $tracker->syncWarnings($device, $lineFail, $t += 10, 15, pvW: 900, loadW: 300);  // low, but the sun covers the house
+    $tracker->syncWarnings($device, $lineFail, $t += 10, 15, pvW: null, loadW: null); // failed read: no change
+    expect($device->alerts()->where('code', 'grid_lost_low_battery')->exists())->toBeFalse();
+
+    $tracker->syncWarnings($device, $lineFail, $t += 10, 15, pvW: 120, loadW: 300);  // sun below the house: warn
+    expect($device->alerts()->where('code', 'grid_lost_low_battery')->whereNull('ended_at')->exists())->toBeTrue()
+        ->and($sent)->toContain(['grid_lost_low_battery', 'Battery 15%, solar 120 W, house using 300 W.']);
 });

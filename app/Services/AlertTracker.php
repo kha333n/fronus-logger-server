@@ -20,15 +20,21 @@ class AlertTracker
     public function __construct(private Push $push) {}
 
     /** Notify the phone after the response is sent, so the logger's upload is not held up. */
-    private function opened(Alert $alert): void
+    private function opened(Alert $alert, ?string $detail = null): void
     {
         if ($this->push->enabled()) {
-            defer(fn () => $this->push->alertOpened($alert));
+            defer(fn () => $this->push->alertOpened($alert, $detail));
         }
     }
 
-    public function syncWarnings(Device $device, ?string $bits, int $now, ?float $soc = null, ?bool $relayClosed = null): void
-    {
+    /**
+     * $soc, $pvW and $loadW come from the newest reading; null when that read failed.
+     * $relayClosed is the logger's relay (null when unknown).
+     */
+    public function syncWarnings(
+        Device $device, ?string $bits, int $now, ?float $soc = null, ?bool $relayClosed = null,
+        ?float $pvW = null, ?float $loadW = null,
+    ): void {
         $active = Warnings::active($bits);
         // With the relay wired in and open, the inverter sees no grid because the logger cut it.
         if ($relayClosed === false && isset($active['line_fail']) && $device->relayCutsGrid()) {
@@ -36,14 +42,19 @@ class AlertTracker
         }
         $open = $device->alerts()->whereNull('ended_at')->where('code', '!=', Warnings::OFFLINE[0])->get()->keyBy('code');
 
-        // Grid lost with low battery: opens at or below the threshold and stays open until the grid
-        // is back or the battery is LOW_BATTERY_CLEAR points above it, so a battery level wobbling
-        // around the threshold, or a reading without one, does not close and reopen it.
+        // A grid outage on its own is fine. It becomes an alert only when the battery is at or
+        // below the threshold and the sun is not keeping up with the house (the battery is
+        // draining). Once open it stays until the grid is back or the battery is LOW_BATTERY_CLEAR
+        // points above the threshold, so a wobbling level or a failed read does not reopen it.
         [$low, $lowSeverity] = Warnings::GRID_LOST_LOW;
         $threshold = $device->grid_lost_alert_soc;
         if (isset($active['line_fail']) && $threshold !== null) {
             $isOpen = $open->has($low);
-            $stays = $soc === null ? $isOpen : ($soc <= $threshold || ($isOpen && $soc < $threshold + self::LOW_BATTERY_CLEAR));
+            $stays = match (true) {
+                $soc === null => $isOpen,
+                $isOpen => $soc < $threshold + self::LOW_BATTERY_CLEAR,
+                default => $soc <= $threshold && $pvW !== null && $loadW !== null && $pvW < $loadW,
+            };
             if ($stays) {
                 $active[$low] = $lowSeverity;
             }
@@ -61,7 +72,9 @@ class AlertTracker
             if ($code === $low && $outage && $this->alreadyWarned($device, $alert, $outage->started_at)) {
                 continue;   // one battery warning per grid outage
             }
-            $this->opened($alert);
+            $this->opened($alert, $code === $low && $soc !== null
+                ? sprintf('Battery %d%%, solar %d W, house using %d W.', round($soc), round($pvW ?? 0), round($loadW ?? 0))
+                : null);
         }
         foreach ($open as $code => $alert) {
             if (! isset($active[$code])) {
