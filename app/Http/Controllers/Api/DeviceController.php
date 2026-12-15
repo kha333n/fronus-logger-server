@@ -89,7 +89,9 @@ class DeviceController extends Controller
             'to' => ['nullable', 'integer', 'min:0'],
         ]);
         $to = $data['to'] ?? time();
-        $from = $data['from'] ?? $to - match ($data['period']) { '5min' => 86400, 'hour' => 48 * 3600, 'day' => 30 * 86400 };
+        $from = $data['from'] ?? $to - match ($data['period']) {
+            '5min' => 86400, 'hour' => 48 * 3600, 'day' => 30 * 86400
+        };
 
         $rows = $device->summaries()
             ->where('period', $data['period'])
@@ -126,6 +128,8 @@ class DeviceController extends Controller
             'active_alerts' => $d->alerts()->shown()->whereNull('ended_at')->orderByDesc('started_at')->get(),
             'settings_pending' => $d->applied_rev < $d->settings_rev,
             'inverter_loss_w' => $d->lossW(),
+            // false while the relay is not wired in: then no grid voltage means a real outage.
+            'relay_cuts_grid' => $d->relayCutsGrid(),
         ];
     }
 }

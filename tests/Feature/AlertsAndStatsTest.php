@@ -3,7 +3,9 @@
 use App\Models\Alert;
 use App\Models\Device;
 use App\Models\Reading;
+use App\Models\Summary;
 use App\Services\AlertTracker;
+use App\Services\Push;
 use App\Services\SummaryBuilder;
 use App\Support\GridEstimate;
 
@@ -80,7 +82,7 @@ it('values each day at the price in force that day', function () {
     $day1 = $builder->periodStart('day', time() - 10 * 86400);
     $day2 = $builder->periodEnd('day', $day1);
     foreach ([$day1, $day2] as $day) {
-        \App\Models\Summary::create(['device_id' => $device->id, 'period' => 'day', 'period_start' => $day,
+        Summary::create(['device_id' => $device->id, 'period' => 'day', 'period_start' => $day,
             'samples' => 1, 'covered_seconds' => 86400, 'load_wh' => 10000, 'grid_wh' => 0]);
     }
     $token = appToken();
@@ -90,7 +92,7 @@ it('values each day at the price in force that day', function () {
         ->assertOk()->assertJsonCount(2, 'tariff_history');
 
     $month = date('Y-m-d', $day1 + 5 * 3600);
-    $json = $this->withToken($token)->getJson("/api/v1/devices/fronus-inverter/stats?range=total")->assertOk()->json();
+    $json = $this->withToken($token)->getJson('/api/v1/devices/fronus-inverter/stats?range=total')->assertOk()->json();
     expect($json['totals']['savings'])->toEqual(1000.0);   // 10 kWh x 40 + 10 kWh x 60
 });
 
@@ -129,11 +131,13 @@ it('adds the inverter own use to grid import while the grid is connected', funct
 
 it('warns once per outage while the battery level wobbles or is missing', function () {
     $this->withoutDefer();
-    $push = Mockery::mock(App\Services\Push::class);
+    $push = Mockery::mock(Push::class);
     $push->shouldReceive('enabled')->andReturn(true);
     $sent = [];
-    $push->shouldReceive('alertOpened')->andReturnUsing(function ($alert) use (&$sent) { $sent[] = $alert->code; });
-    app()->instance(App\Services\Push::class, $push);
+    $push->shouldReceive('alertOpened')->andReturnUsing(function ($alert) use (&$sent) {
+        $sent[] = $alert->code;
+    });
+    app()->instance(Push::class, $push);
     $tracker = app(AlertTracker::class);
     $device = Device::create(['name' => 'fronus-inverter', 'grid_lost_alert_soc' => 20]);
     $lineFail = substr_replace(str_repeat('0', 36), '1', 5, 1);
@@ -194,7 +198,7 @@ it('counts grid-mode zero load as the small load the inverter cannot measure', f
     }
     Reading::insert($rows);
     $builder->rebuild($device, $hour, $hour + 3599);
-    $s = \App\Models\Summary::where('period', 'hour')->first();
+    $s = Summary::where('period', 'hour')->first();
 
     // half an hour at the 100 W estimate + half an hour at 300 W
     expect($s->load_wh)->toEqualWithDelta(200, 0.5)
@@ -207,7 +211,7 @@ it('values own use with the current setting and counts only sun-charged battery 
     $device = Device::create(['name' => 'fronus-inverter', 'inverter_loss_w' => 10, 'tariff_per_kwh' => 50]);
     $device->tariffs()->create(['rate_per_kwh' => 50, 'currency' => 'PKR', 'effective_from' => 0]);
     $day = app(SummaryBuilder::class)->periodStart('day', time() - 5 * 86400);
-    \App\Models\Summary::create(['device_id' => $device->id, 'period' => 'day', 'period_start' => $day,
+    Summary::create(['device_id' => $device->id, 'period' => 'day', 'period_start' => $day,
         'samples' => 1, 'covered_seconds' => 86400, 'load_wh' => 4000, 'house_sun_wh' => 1000, 'house_batt_wh' => 2000,
         'house_grid_wh' => 1000, 'sun_batt_wh' => 3000, 'grid_batt_wh' => 1000, 'own_use_wh' => 3360, 'grid_wh' => 5360,
         'grid_present_seconds' => 86400]);
@@ -221,4 +225,31 @@ it('values own use with the current setting and counts only sun-charged battery 
 
     $device->update(['inverter_loss_w' => 50]);
     expect($get()['own_use_kwh'])->toEqual(1.2);              // the setting applies to the past too
+});
+
+it('does not call its own relay cut a lost grid, once the relay is wired in', function () {
+    $tracker = app(AlertTracker::class);
+    $device = Device::create(['name' => 'fronus-inverter']);
+    $lineFail = substr_replace(str_repeat('0', 36), '1', 5, 1);
+    $t = time();
+    // relay open and no voltage: it is wired in and cutting the grid
+    Reading::insert(['device_id' => $device->id, ...reading($t - 20, ['grid_v' => 0, 'grid_connected' => false])]);
+    $tracker->syncWarnings($device, $lineFail, $t, 60, false);
+    expect($device->alerts()->count())->toBe(0);
+
+    $tracker->syncWarnings($device, $lineFail, $t + 10, 60, true);   // relay closed and still no grid: a real outage
+    expect($device->alerts()->where('code', 'line_fail')->whereNull('ended_at')->exists())->toBeTrue();
+});
+
+it('treats a missing grid as an outage while the relay is not wired in', function () {
+    $tracker = app(AlertTracker::class);
+    $device = Device::create(['name' => 'fronus-inverter']);
+    $lineFail = substr_replace(str_repeat('0', 36), '1', 5, 1);
+    $t = time();
+    // earlier: relay open yet grid voltage present, so the relay is not in the grid line
+    Reading::insert(['device_id' => $device->id, ...reading($t - 600, ['grid_v' => 231, 'grid_connected' => false])]);
+    $tracker->syncWarnings($device, $lineFail, $t, 60, false);
+    expect($device->alerts()->where('code', 'line_fail')->whereNull('ended_at')->exists())->toBeTrue();
+
+    $this->withToken(appToken())->getJson('/api/v1/devices/fronus-inverter')->assertJsonPath('relay_cuts_grid', false);
 });

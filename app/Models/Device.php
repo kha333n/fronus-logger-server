@@ -6,6 +6,7 @@ use App\Support\InverterSettings;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\Cache;
 
 class Device extends Model
 {
@@ -77,6 +78,20 @@ class Device extends Model
     public function lossW(): int
     {
         return $this->inverter_loss_w ?? 100;
+    }
+
+    /**
+     * Whether the logger's relay really switches the grid into the inverter. A reading with the
+     * relay open and grid voltage still present in the last day shows it is not wired in, so a
+     * missing grid then is a real outage, not the relay's doing.
+     */
+    public function relayCutsGrid(): bool
+    {
+        return Cache::remember("device:{$this->id}:relay-cuts-grid", 600, fn () => ! $this->readings()
+            ->where('ts', '>', time() - 86400)
+            ->where('grid_connected', false)
+            ->where('grid_v', '>', 100)
+            ->exists());
     }
 
     public function markDirty(int $ts): void

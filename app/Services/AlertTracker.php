@@ -27,9 +27,13 @@ class AlertTracker
         }
     }
 
-    public function syncWarnings(Device $device, ?string $bits, int $now, ?float $soc = null): void
+    public function syncWarnings(Device $device, ?string $bits, int $now, ?float $soc = null, ?bool $relayClosed = null): void
     {
         $active = Warnings::active($bits);
+        // With the relay wired in and open, the inverter sees no grid because the logger cut it.
+        if ($relayClosed === false && isset($active['line_fail']) && $device->relayCutsGrid()) {
+            unset($active['line_fail']);
+        }
         $open = $device->alerts()->whereNull('ended_at')->where('code', '!=', Warnings::OFFLINE[0])->get()->keyBy('code');
 
         // Grid lost with low battery: opens at or below the threshold and stays open until the grid
